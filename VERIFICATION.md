@@ -15,7 +15,7 @@ This is an initial local foundation, not the completed autonomous company vision
 
 - The first bounded live AI assignment timed out after 300 seconds and remains blocked. Gateway startup/auth warming was slow; successful model output is not verified.
 - OpenClaw restored a configuration backup after detecting missing metadata. The setup script now preserves that metadata on subsequent generation; a healthy restart and successful inference remain required.
-- Google project branding was created after the user explicitly accepted its API Services User Data Policy. The local OAuth client form is prepared, pending confirmation to create credentials. Live mail/calendar verification remains incomplete. No email or invitation was sent.
+- Google project branding and the localhost-only Web OAuth client were created after explicit user confirmation. The client-secret dialog remains open for secure transfer into the ignored .env file; successful credential persistence is not yet verified. Live mail/calendar verification remains incomplete. No email or invitation was sent.
 - Public hosting, employee rollout, automatic research/outreach/booking, scheduled delegation, sandboxed builder execution and autonomous QA are not complete.
 - Only the selected Meta Clinic product notes are connected. The Provider Console is not embedded. North Star is not connected or modified.
 
