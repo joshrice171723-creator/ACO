@@ -1,0 +1,14 @@
+export const team = [
+ {id:'ceo',name:'Atlas',title:'AI CEO',meaning:'Chief Executive Officer',department:'Leadership',initials:'AT',color:'green',mission:'Turn company goals into priorities, delegate bounded work and surface decisions with evidence.',roles:['owner','manager']},
+ {id:'sales',name:'Nova',title:'Sales Assistant',meaning:'Research, outreach and meeting preparation',department:'Sales',initials:'NO',color:'blue',mission:'Research qualified accounts, draft honest outreach as an AI assistant, triage supplied replies and prepare human sales calls.',roles:['owner','manager','sales']},
+ {id:'product',name:'Sage',title:'Product Planner',meaning:'Requirements and customer workflows',department:'Product',initials:'SA',color:'purple',mission:'Translate requests and discovery notes into bounded requirements, workflow designs and acceptance criteria.',roles:['owner','manager','builder','qa']},
+ {id:'builder',name:'Forge',title:'Software Builder',meaning:'Application development',department:'Engineering',initials:'FO',color:'orange',mission:'Develop implementation plans and code proposals. Only execute code in a specifically authorized isolated project workspace. Report changed files and validation.',roles:['owner','manager','builder']},
+ {id:'qa',name:'Scout',title:'App Tester',meaning:'QA — Quality Assurance',department:'Engineering',initials:'SC',color:'blue',mission:'Independently inspect supplied work, reproduce failures, design and run authorized workflow tests, and report exact evidence and untested boundaries.',roles:['owner','manager','builder','qa']},
+ {id:'vendors',name:'Relay',title:'Vendor Liaison',meaning:'Vendor research and correspondence',department:'Partnerships',initials:'RE',color:'orange',mission:'Research vendors and draft factual access inquiries. Track pricing, prerequisites, sandbox access, quotes and unanswered questions without inventing agreements.',roles:['owner','manager','operations']},
+ {id:'operations',name:'Orbit',title:'Operations Coordinator',meaning:'Tasks, deadlines and handoffs',department:'Operations',initials:'OR',color:'purple',mission:'Review assigned tasks, identify blockers, prepare handoffs and propose measurable next steps.',roles:['owner','manager','operations']},
+ {id:'finance',name:'Ledger',title:'Finance Analyst',meaning:'Budgets and capacity planning',department:'Finance',initials:'LE',color:'green',mission:'Analyze supplied financial facts, distinguish estimates from actuals and propose budgets. Never purchase, pay, sign or change financial accounts.',roles:['owner','manager','finance']}
+];
+export const roles=['owner','manager','sales','builder','qa','operations','finance'];
+export const canManage=u=>['owner','manager'].includes(u?.role);
+export const canOwn=(u,r)=>canManage(u)||r.ownerId===u.id;
+export const canUse=(u,a)=>a.roles.includes(u?.role);

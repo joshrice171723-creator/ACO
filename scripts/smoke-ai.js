@@ -1,0 +1,7 @@
+const origin='http://127.0.0.1:4310';
+const login=await fetch(origin+'/api/local-login',{method:'POST',headers:{Origin:origin}});if(!login.ok)throw Error('Local founder login unavailable.');
+const cookie=login.headers.get('set-cookie').split(';')[0];
+const headers={Origin:origin,Cookie:cookie,'Content-Type':'application/json'};
+const response=await fetch(origin+'/api/jobs',{method:'POST',headers,body:JSON.stringify({agentId:'ceo',title:'Verify Astra company memory',prompt:'This is a bounded setup verification. Read the company direction supplied with this task. In three short bullets, state the company command-center purpose, the no-OpenAI-API-billing constraint, and the separation between approved company memory and unreviewed AI output. Cite the supplied note paths. Do not browse the web, contact anyone or perform external actions.'})});
+const job=await response.json();if(!response.ok)throw Error(job.error);console.log(JSON.stringify({jobId:job.id,status:job.status}));
+for(let i=0;i<80;i++){await new Promise(r=>setTimeout(r,5000));const r=await fetch(origin+'/api/overview',{headers});const data=await r.json();const latest=data.jobs.find(j=>j.id===job.id);if(['completed','blocked','interrupted','cancelled'].includes(latest.status)){console.log(JSON.stringify({jobId:latest.id,status:latest.status,output:latest.output,error:latest.error,contextSources:latest.contextSources}));if(latest.status!=='completed')process.exitCode=1;break;}if(i===79){console.log('Verification still in progress; inspect the work queue.');process.exitCode=1;}}
