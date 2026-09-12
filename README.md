@@ -30,9 +30,25 @@ No OpenAI Platform key is requested. The launcher removes inherited API credenti
 
 Do not add API-key profiles or provider overrides. Before employee or public deployment, confirm the actual account/workspace entitlement for this managed use. One personal subscription is not represented as a pool of employee seats. Buying/rotating accounts to bypass limits is not a capacity strategy implemented here.
 
+## AI usage
+
+The **AI usage** workspace tracks run attempts, completed/blocked work, recorded runtime, and provider-reported input/output/total/cache token counts. Filter by teammate and the last 7 days, 30 days, or all time. Employees see their own runs; leadership sees company activity. New retries are recorded separately in the persistent `aiRuns` ledger. Older jobs contribute their latest saved attempt only; earlier retry history cannot be reconstructed. Cancelled or interrupted runs may lack final token counters or duration.
+
+**Refresh allowance** runs the isolated, read-only `openclaw status --usage --agent ceo --json` command for leadership. It does not invoke a model or use billing/admin API credentials. Results are limited to sanitized OpenAI plan windows, percentages and reset times, cached for two minutes. Failed refreshes retain the previous result as stale. Allowance is account-wide, not attributable to Astra alone. Missing tokens or quota are unknown, not zero; no per-token dollar estimate is calculated.
+
+Sources: [OpenClaw usage tracking](https://docs.openclaw.ai/concepts/usage-tracking), [OpenClaw status](https://docs.openclaw.ai/cli/status), and [OpenAI usage limits](https://learn.chatgpt.com/docs/pricing#where-can-i-see-my-current-usage-limits).
+
 ## Google setup
 
 See [SETUP.md](SETUP.md). Client credentials belong only in the ignored `.env` file. Google mailbox tokens are encrypted in the local database with a local encryption key outside Git. OAuth consent and account access require the account holder's participation. No email is sent by installing or opening Astra.
+
+## Agent workspaces and models
+
+Click an AI teammate's card on **People & AI** to open its workspace: assignments, saved run-report downloads, requested plans, token usage, configured tool permissions, and recorded activity. **Ask** opens a scoped assignment; **Request a plan** saves a plan-type assignment. Reports and activity retain employee ownership restrictions. Only real saved Astra reports are indexed, not arbitrary files in external builder workspaces. Live tool-call traces and progress summaries are not captured yet. Plans contain explicit proposals and concise explanations, not private internal reasoning.
+
+The founder can select **Luna** or **Terra** on each card or profile. Changes persist and apply when a new run starts; they do not switch an in-flight run. Terra is the default for Atlas, Sage, Forge, Scout and Ledger; Luna for Nova, Relay and Orbit. Utility work uses Luna. Both the private gateway model policy and Astra's dispatch guard permit only `openai/gpt-5.6-luna` and `openai/gpt-5.6-terra`, with no automatic fallback. Each attempt records its requested model separately from any provider-reported model. This does not establish that either model has completed a live run on the connected account.
+
+**Pause new runs** prevents that agent's queued assignments from starting; it does not cancel its current run. Company-wide pause applies to every agent and can stop Astra's in-flight request, though provider work may finish. An idle agent does not work without an assignment. Queue state is separate from whether the OpenClaw gateway is online.
 
 ## Obsidian memory
 

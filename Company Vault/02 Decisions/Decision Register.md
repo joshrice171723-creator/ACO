@@ -6,6 +6,9 @@
 - Include shared Obsidian-compatible Markdown memory.
 - Include sales, vendor outreach, app building and independent testing roles.
 - Human employees own live customer conversations; AI prepares and follows up.
+- Restrict Astra's OpenClaw agents to Luna and Terra, with a founder-controlled model selector on People & AI.
+- Track AI run usage and reported account allowance without API billing estimates.
+- Each AI teammate has a workspace for assignments, saved reports, plans, and recorded activity. Do not fabricate live tool activity or expose private internal reasoning.
 
 ## Pending external setup
 - Company Google or Microsoft identity and mailbox ownership.
