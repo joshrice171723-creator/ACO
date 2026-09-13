@@ -19,6 +19,7 @@ import {agentModel,setAgentModel,modelOptions,modelOptionsFor} from './models.js
 import {agentProfile,agentFile} from './agent-profile.js';
 import {createSupport} from './support.js';
 import {createGatewayControl} from './gateway-control.js';
+import {viewUser,sessionUser as realSessionUser,assertLoginUser,previewMiddleware,mountDevUsers} from './dev-preview.js';
 export const root=fileURLToPath(new URL('../',import.meta.url));
 const port=Number(process.env.PORT||4310),host=process.env.HOST||'127.0.0.1';
 const origin=process.env.APP_ORIGIN||`http://127.0.0.1:${port}`;
@@ -43,13 +44,15 @@ const worker=createWorker({store,root,secrets,gatewayUrl:process.env.OPENCLAW_UR
 const quotaReader=createQuotaReader({root,store});
 const support=createSupport({store,root,health:worker.health,control:createGatewayControl(root),enabled:local&&!process.env.ASTRA_DATA_DIR});support.start();
 const googleReady=()=>!!(process.env.GOOGLE_CLIENT_ID&&process.env.GOOGLE_CLIENT_SECRET&&process.env.OWNER_EMAIL);
-const viewUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,disabled:!!u.disabled});
-const sessionUser=req=>req.session.userId?store.get('users',req.session.userId):null;
-app.get('/api/session',(req,res)=>{const u=sessionUser(req);res.json({user:u&&!u.disabled?viewUser(u):null,localSetup:local,googleReady:googleReady()});});
-app.post('/api/local-login',(req,res)=>{if(!local)fail(403,'Local setup is unavailable.');let u=store.list('users').find(x=>x.local);if(!u)u=store.add('users',{name:'Founder',email:'local@astra.invalid',role:'owner',local:true,disabled:false});req.session.regenerate(e=>{if(e)return res.status(500).json({error:'Could not start session.'});req.session.userId=u.id;res.json(viewUser(u));});});
+const sessionUser=req=>realSessionUser(store,req);
+app.use(previewMiddleware({store,local}));
+app.get('/api/session',(req,res)=>{res.json({user:req.user?viewUser(req.user):null,actualUser:req.actualUser?viewUser(req.actualUser):null,preview:req.preview,localSetup:local,googleReady:googleReady()});});
+mountDevUsers(app,{store,local});
+app.post('/api/local-login',(req,res)=>{if(!local)fail(403,'Local setup is unavailable.');let u=store.list('users').find(x=>x.local);assertLoginUser(u);if(u&&u.role!=='owner')fail(403,'Local founder account is unavailable.');if(!u)u=store.add('users',{name:'Founder',email:'local@astra.invalid',role:'owner',local:true,disabled:false});req.session.regenerate(e=>{if(e)return res.status(500).json({error:'Could not start session.'});req.session.userId=u.id;res.json(viewUser(u));});});
 app.post('/api/logout',(req,res)=>req.session.destroy(()=>res.json({ok:true})));
 app.get('/auth/google',(req,res)=>{if(!googleReady())return res.redirect('/?setup=google');const connect=req.query.connect==='mail';if(connect&&!sessionUser(req))return res.redirect('/');req.session.oauth={state:randomBytes(24).toString('hex'),nonce:randomBytes(24).toString('hex'),at:Date.now(),connect};res.redirect(google.authorization(req.session.oauth.state,req.session.oauth.nonce,connect));});
 app.get('/auth/google/callback',async(req,res)=>{const flow=req.session.oauth;delete req.session.oauth;if(!flow||flow.state!==req.query.state||Date.now()-flow.at>600000)fail(401,'Login expired. Start again.');if(req.query.error)fail(400,'Google connection was not granted.');const {profile,tokens}=await google.exchange(String(req.query.code),flow.nonce);const mail=profile.email.toLowerCase();let u=store.list('users').find(x=>x.email===mail);const previous=sessionUser(req);
+ assertLoginUser(u);
  if(flow.connect){if(!previous)fail(401,'Sign in first.');if(!previous.local&&previous.email!==mail)fail(403,'Connect the same Google account used to sign in.');if(previous.local&&mail!==process.env.OWNER_EMAIL?.toLowerCase())fail(403,'Connect the configured founder account.');}
  if(!u){if(mail===process.env.OWNER_EMAIL.toLowerCase())u=store.add('users',{name:profile.name||mail,email:mail,role:'owner',disabled:false});else{const invite=store.list('invites').find(x=>x.email===mail&&x.status==='pending');if(!invite)fail(403,'Ask your founder for an invitation.');u=store.add('users',{name:profile.name||mail,email:mail,role:invite.role,disabled:false});store.put('invites',{...invite,status:'accepted'});}}
  if(u.disabled)fail(403,'This employee account has been disabled.');
@@ -57,7 +60,7 @@ app.get('/auth/google/callback',async(req,res)=>{const flow=req.session.oauth;de
  if(previous?.local&&mail===process.env.OWNER_EMAIL.toLowerCase()){for(const kind of ['accounts','tasks','emails','meetings','jobs'])for(const r of store.list(kind).filter(x=>x.ownerId===previous.id))store.put(kind,{...r,ownerId:u.id,...(r.senderId===previous.id?{senderId:u.id}:{})});}
  req.session.regenerate(e=>{if(e)return res.status(500).send('Session could not be started.');req.session.userId=u.id;res.redirect('/');});
 });
-app.use('/api',(req,res,next)=>{const u=sessionUser(req);if(!u||u.disabled)return res.status(401).json({error:'Sign in to Astra.'});req.user=u;res.set('Cache-Control','no-store');next();});
+app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({error:'Sign in to Astra.'});res.set('Cache-Control','no-store');next();});
 app.get('/api/overview',async(req,res)=>{const scoped=k=>store.list(k).filter(x=>canOwn(req.user,x));res.json({user:viewUser(req.user),accounts:scoped('accounts'),tasks:scoped('tasks'),emails:scoped('emails'),meetings:scoped('meetings'),jobs:scoped('jobs'),team:team.filter(a=>canUse(req.user,a)).map(a=>({...a,model:agentModel(store,a.id),modelOptions:modelOptionsFor(a.id),paused:store.setting(`paused:${a.id}`,false)})),modelOptions,paused:store.setting('paused',false),gateway:await worker.health()});});
 app.get('/api/agents/:id/profile',(req,res)=>res.json(agentProfile(store,req.user,req.params.id,root)));
 app.get('/api/agents/:id/files/:jobId',(req,res)=>{const file=agentFile(store,req.user,req.params.id,req.params.jobId,root);res.attachment(file.name).type('text/markdown').send(file.content);});

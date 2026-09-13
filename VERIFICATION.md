@@ -28,3 +28,10 @@ This is a local operating foundation, not the completed autonomous company visio
 - There is no Git remote configured for Astra. Work can be committed locally; pull/push cannot run until a remote is supplied.
 
 Runtime logs, job evidence, tokens, local configuration and visual-review captures stay outside Git. README.md and SETUP.md describe the operational boundaries and remaining setup.
+
+## Development user preview verification — September 12, 2026
+
+- Added local founder-only display profiles and a navigation user selector. Profiles cannot authenticate; preview requests preserve the actual session and enforce selected-user permissions and ownership. Preview writes, credential connections and sensitive reads are blocked.
+- All 117 tests passed, including nine new preview tests and the existing HTTP suite. The production frontend build passed. Graft wiring build/check and scoped diff whitespace checks passed.
+- Created the requested Lead Sales development profile through the running UI and verified persistence without a password or invitation. Browser checks confirmed the sales navigation, Nova-only agent access, visible read-only indicator, and exit restoring the founder workspace. A synthetic account save was rejected during preview; no account was created. No AI assignment, email or calendar action was started.
+- Desktop and phone layouts were visually inspected; mobile user switching worked without horizontal overflow, and the browser reported no console errors. These checks establish local preview behavior, not hosted employee authentication or production acceptance.

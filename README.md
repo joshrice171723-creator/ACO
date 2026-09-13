@@ -38,6 +38,14 @@ The **AI usage** workspace tracks run attempts, completed/blocked work, recorded
 
 Sources: [OpenClaw usage tracking](https://docs.openclaw.ai/concepts/usage-tracking), [OpenClaw status](https://docs.openclaw.ai/cli/status), and [OpenAI usage limits](https://learn.chatgpt.com/docs/pricing#where-can-i-see-my-current-usage-limits).
 
+## Development user previews
+
+On the local founder workspace, **People & AI → Add dev teammate** creates a display-only employee with a name, email, title and existing permission role. It does not create a password, invitation or Google login. Dev profiles are explicitly blocked from authentication.
+
+Use **View as user** in the navigation to inspect an employee's role-filtered workspace. The top bar identifies the selected employee and provides **Exit preview**. Preview is read-only, limited to the local founder, and scoped on the server to the selected user's records and permitted agents. Connections, support operations, downloads and external links are unavailable during preview. The real session remains the founder; switching resets page state, and refreshing returns to the founder view. Other tabs are unaffected.
+
+Job titles do not grant additional permissions: a Lead Sales title with the sales role is not a company manager or owner.
+
 ## Google setup
 
 See [SETUP.md](SETUP.md). Client credentials belong only in the ignored `.env` file. Google mailbox tokens are encrypted in the local database with a local encryption key outside Git. OAuth consent and account access require the account holder's participation. No email is sent by installing or opening Astra.
