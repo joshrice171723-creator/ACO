@@ -18,6 +18,7 @@ import {continueJob,conversationHistory} from './conversations.js';
 import {salesRouter} from './sales.js';
 import {targetingRouter} from './targeting.js';
 import {improvementsRouter} from './improvements.js';
+import {programsRouter,retryProgramJob,migrateProgramOwner} from './programs.js';
 import {projectAccessRouter} from './project-access.js';
 import {libraryInfo,readLibrary} from './libraries.js';
 import {usageReport} from './usage.js';
@@ -82,11 +83,13 @@ app.get('/auth/google/callback',async(req,res)=>{const flow=req.session.oauth;de
  if(u.disabled)fail(403,'This employee account has been disabled.');
  if(flow.connect){const old=google.load(u.id);google.save(u.id,{...tokens,refresh_token:tokens.refresh_token||old?.refresh_token,email:mail});store.log(u.id,'Connected Google mailbox and calendar',u.id);}
  if(previous?.local&&mail===process.env.OWNER_EMAIL.toLowerCase()){for(const kind of ['accounts','tasks','emails','meetings','jobs'])for(const r of store.list(kind).filter(x=>x.ownerId===previous.id))store.put(kind,{...r,ownerId:u.id,...(r.senderId===previous.id?{senderId:u.id}:{})});}
+ if(previous?.local&&mail===process.env.OWNER_EMAIL.toLowerCase())migrateProgramOwner(store,previous,u);
  req.session.regenerate(e=>{if(e)return res.status(500).send('Session could not be started.');req.session.userId=u.id;res.redirect('/');});
 });
 app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({error:'Sign in to Astra.'});res.set('Cache-Control','no-store');next();});
 app.use('/api/sales/targeting',targetingRouter({store}));
 app.use('/api/improvements',improvementsRouter({store,root}));
+app.use('/api/programs',programsRouter({store}));
 app.use('/api/project-access',projectAccessRouter({store}));
 app.use('/api/sales',salesRouter({store}));
 app.use('/api/jobs',handoffRouter({store}));
@@ -121,7 +124,7 @@ app.post('/api/jobs',(req,res)=>{
 });
 app.get('/api/jobs/:id/conversation',(req,res)=>{const job=owned(req.user,store.get('jobs',req.params.id));const turns=[...conversationHistory(store,req.user,job),job];let latest=job;const seen=new Set();while(!seen.has(latest.id)){seen.add(latest.id);const next=store.list('jobs').find(j=>j.parentJobId===latest.id&&j.status!=='cancelled');if(!next)break;latest=owned(req.user,next);}res.json({turns,latestId:latest.id});});
 app.post('/api/jobs/:id/continue',(req,res)=>res.status(202).json(continueJob(store,req.user,req.params.id,req.body)));
-app.post('/api/jobs/:id/retry',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(store.list('jobs').some(x=>x.parentJobId===j.id&&x.status!=='cancelled'))fail(409,'This assignment has a follow-up. Continue or retry the latest reply instead.');if(!['blocked','interrupted'].includes(j.status))fail(409,'Only blocked or interrupted jobs can be retried.');if(store.setting('paused',false))fail(409,'Resume AI work first.');if(store.setting('paused:'+j.agentId,false))fail(409,'Enable new runs for this agent before retrying');const result=store.put('jobs',{...j,status:'queued',error:null});store.log(req.user.id,'Retried AI work',j.id);res.json(result);});
+app.post('/api/jobs/:id/retry',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(store.list('jobs').some(x=>x.parentJobId===j.id&&x.status!=='cancelled'))fail(409,'This assignment has a follow-up. Continue or retry the latest reply instead.');if(!['blocked','interrupted'].includes(j.status))fail(409,'Only blocked or interrupted jobs can be retried.');if(store.setting('paused',false))fail(409,'Resume AI work first.');if(store.setting('paused:'+j.agentId,false))fail(409,'Enable new runs for this agent before retrying');const result=j.programId?retryProgramJob(store,req.user,j):store.put('jobs',{...j,status:'queued',error:null});store.log(req.user.id,'Retried AI work',j.id);res.json(result);});
 app.post('/api/jobs/:id/cancel',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(!['queued','running','blocked'].includes(j.status))fail(409,'Job already finished.');const result=store.put('jobs',{...j,status:'cancelled'});store.log(req.user.id,'Cancelled AI work',j.id);res.json(result);});
 app.post('/api/agents/pause',(req,res)=>{owner(req.user);if(req.body.paused)worker.pause();else worker.resume();store.log(req.user.id,req.body.paused?'Paused AI workforce':'Resumed AI workforce','team');res.json({paused:store.setting('paused',false)});});
 app.post('/api/agents/:id/pause',(req,res)=>{manager(req.user);if(!team.some(x=>x.id===req.params.id))fail(404,'Agent not found.');store.set(`paused:${req.params.id}`,!!req.body.paused);store.log(req.user.id,req.body.paused?'Paused new agent runs':'Enabled new agent runs',req.params.id);res.json({ok:true});});

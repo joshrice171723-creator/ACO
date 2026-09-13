@@ -15,7 +15,12 @@ const instructions={
 };
 const transaction=(store,fn)=>{store.db.exec('BEGIN IMMEDIATE');try{const value=fn();store.db.exec('COMMIT');return value;}catch(e){store.db.exec('ROLLBACK');throw e;}};
 function settings(store){const founders=store.list('users').filter(user=>user.role==='owner'&&!user.disabled);return store.setting('improvements:mandate',{enabled:founders.length===1,ownerId:founders.length===1?founders[0].id:null,maxDaily:3,intervalHours:4});}
-function assertMandate(store,record){const mandate=settings(store),actor=record&&store.get('users',record.ownerId);if(!record||store.setting('paused',false)||!mandate.enabled||mandate.ownerId!==record.ownerId||!actor||actor.disabled||actor.role!=='owner')throw Error('Company improvement work is paused or its founder authorization changed.');return actor;}
+function assertMandate(store,record){
+ const mandate=settings(store),actor=record&&store.get('users',record.ownerId);
+ const program=record?.programId&&store.get('programs',record.programId),task=program?.tasks.find(t=>t.key===record.programTaskKey);
+ const permitted=record?.programId?program?.status==='active'&&program.ownerId===record.ownerId&&task?.improvementId===record.id&&task.revision===record.programTaskRevision&&program.codeProjectId&&(record.projectId===program.codeProjectId||task.kind==='self_improvement'&&record.projectId==='astra'):mandate.enabled&&mandate.ownerId===record?.ownerId;
+ if(!record||store.setting('paused',false)||!permitted||!actor||actor.disabled||actor.role!=='owner')throw Error('Company improvement work is paused or its founder authorization changed.');return actor;
+}
 function queue(store,record,stage){
  const actor=assertMandate(store,record);
  const job=createJob(store,actor,{agentId:stages[stage],title:record.title,prompt:instructions[stage]},{improvementId:record.id,improvementStage:stage});
@@ -28,6 +33,12 @@ export function createImprovement(store,user,input){
  if(store.list('improvements').filter(c=>c.reportedBy===user.id&&Date.parse(c.createdAt)>Date.now()-86400000).length>=10)fail(429,'Your ideas are saved. Please wait before adding more.');
  const record=store.add('improvements',{title,description,projectId,reportedBy:user.id,ownerId:settings(store).ownerId,status:'reported',history:[],attempts:0});store.log(user.id,'Reported an improvement',record.id);return record;
 }
+// Only the server coordinator can bind a build to a founder-authorized project task.
+export function startProgramImprovement(store,program,task,projectId){
+ const record=store.add('improvements',{title:task.title,description:task.description+'\nAcceptance: '+task.acceptance.join('; ')+(task.feedback?'\nFounder guidance: '+task.feedback:''),projectId,reportedBy:program.ownerId,ownerId:program.ownerId,status:'reported',history:[],attempts:0,programId:program.id,programTaskKey:task.key,programTaskRevision:task.revision});
+ store.put('programs',{...program,tasks:program.tasks.map(t=>t.key===task.key?{...t,improvementId:record.id,status:'building'}:t)});
+ return queue(store,{...record,startedAt:now()},'discover');
+}
 export function scheduleImprovements(store){
  const mandate=settings(store);if(!mandate.enabled||store.setting('paused',false))return;
  const actor=store.get('users',mandate.ownerId);if(!actor||actor.disabled||actor.role!=='owner')return;
@@ -37,7 +48,7 @@ export function scheduleImprovements(store){
  if(store.list('jobs').filter(j=>j.ownerId===actor.id&&['queued','running'].includes(j.status)).length>=4)return;
  if(!store.list('improvements').some(c=>c.status==='reported')&&!store.setting('improvements:mandate')?.enabled)return;
  transaction(store,()=>{
-  let record=store.list('improvements').find(c=>c.status==='reported');
+  let record=store.list('improvements').find(c=>c.status==='reported'&&!c.programId);
   if(!record){if(!store.setting('improvements:mandate')?.enabled)return;if(Date.now()-Date.parse(store.setting('improvements:lastScan','1970-01-01'))<mandate.intervalHours*3600000)return;
    // Only recorded technical failure categories are shared, never sales messages or account records.
    const failures=store.list('jobs').filter(j=>['blocked','interrupted'].includes(j.status)).length;
@@ -98,6 +109,6 @@ export function improvementsRouter({store,root}){
  router.post('/',(req,res)=>res.status(201).json(transaction(store,()=>createImprovement(store,req.user,req.body))));
  router.post('/mandate',(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your own workspace.');if(typeof req.body.enabled!=='boolean')fail(400,'Choose on or off.');const mandate={enabled:req.body.enabled,ownerId:req.user.id,maxDaily:3,intervalHours:4};store.set('improvements:mandate',mandate);store.log(req.user.id,'Changed company improvement mandate',String(mandate.enabled));res.json(mandate);});
  router.post('/:id/retry',(req,res)=>{owner(req.user);const record=store.get('improvements',req.params.id);if(!record)fail(404,'Idea not found.');const job=record.jobId?store.get('jobs',record.jobId):null;if(!job||!['blocked','interrupted'].includes(job.status)||!Object.hasOwn(stages,record.status))fail(409,'This step cannot be retried.');assertMandate(store,record);res.json(store.put('jobs',{...job,status:'queued',error:null}));});
- router.post('/:id/merge',async(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your own workspace.');let record=store.get('improvements',req.params.id);if(!record||record.status!=='ready'||record.version!==req.body.version)fail(409,'Refresh and review the current change.');record=store.put('improvements',{...record,status:'merging'});try{const result=await mergeEngineering(projectRoot(root,record.projectId),record);res.json(store.put('improvements',{...record,...result,status:'merged'}));}catch(e){store.put('improvements',{...record,status:'ready',error:e.message});throw e;}});
+ router.post('/:id/merge',async(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your own workspace.');let record=store.get('improvements',req.params.id);if(!record||record.status!=='ready'||record.version!==req.body.version)fail(409,'Refresh and review the current change.');const authorize=()=>{if(record.programId){if(record.ownerId!==req.user.id)fail(403,'This project belongs to another founder.');assertMandate(store,record);}};authorize();record=store.put('improvements',{...record,status:'merging'});try{const result=await mergeEngineering(projectRoot(root,record.projectId),record,undefined,authorize);res.json(store.put('improvements',{...record,...result,status:'merged'}));}catch(e){store.put('improvements',{...record,status:'ready',error:e.message});throw e;}});
  return router;
 }

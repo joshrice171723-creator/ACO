@@ -5,5 +5,9 @@ export function email(value){const s=text(value,254).toLowerCase();if(!/^[^\s@<>
 export function owned(user,record){if(!record)fail(404,'Record not found.');if(!canOwn(user,record))fail(403,'This record belongs to another employee.');return record;}
 export function manager(user){if(!canManage(user))fail(403,'Manager access required.');}
 export function owner(user){if(user.role!=='owner')fail(403,'Founder access required.');}
-export function sendable(record,user,store){owned(user,record);if(record.status!=='approved')fail(409,'Approve this exact draft before sending.');if(record.senderId!==user.id)fail(403,'Only the connected sender can send this email.');if(store.suppressed(record.to))fail(409,'This recipient is on the do-not-contact list.');}
+export function sendable(record,user,store){owned(user,record);if(record.status!=='approved')fail(409,'Approve this exact draft before sending.');if(record.senderId!==user.id)fail(403,'Only the connected sender can send this email.');if(store.suppressed(record.to))fail(409,'This recipient is on the do-not-contact list.');
+ if(record.programId){const p=store.get('programs',record.programId),task=p?.tasks.find(t=>t.key===record.programTaskKey),draft=task?.result?.emailDraft;
+  if(p?.status!=='active'||p.ownerId!==user.id||task?.status!=='waiting_external'||task.emailId!==record.id||task.revision!==record.programTaskRevision||!task.review?.approved||!draft||['to','subject','body'].some(k=>record[k]!==draft[k]))fail(409,'Project or draft changed. Update this task in Projects led by Atlas before sending.');
+ }
+}
 export function editEmail(record,changes){if(['sending','sent','delivery_unknown'].includes(record.status))fail(409,'This email cannot be edited after a send attempt.');return {...record,...changes,status:'draft',approvedBy:null,approvedAt:null};}

@@ -4,10 +4,11 @@ import {readFileSync,writeFileSync,mkdirSync,existsSync,lstatSync,realpathSync,s
 import {resolve,dirname,sep} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 import {projectInfo} from './projects.js';
+import {team} from './team.js';
 
 const execute=promisify(execFile);
 const protectedFiles=new Set(['server/index.js','server/worker.js','server/jobs.js','server/store.js','server/policy.js','server/engineering.js','server/improvements.js','server/employee-improvements.js','server/targeting.js','server/targeting-autonomy.js','server/team.js','server/models.js','server/subscription-policy.js','server/dev-preview.js','server/google.js','server/handoffs.js','server/conversations.js']);
-export const editable=(path,projectId='astra')=>typeof path==='string'&&(projectId==='meta-clinic'?/^apps\/(web\/(src|test)|api\/(app|test))\/[\w/.-]+\.(js|jsx|ts|tsx|css|rb)$/:/^(src|server|tests)\/[\w/.-]+\.(js|jsx|css)$/).test(path)&&!path.includes('..')&&!protectedFiles.has(path)&&!['server/projects.js','server/project-access.js'].includes(path)&&!/(auth|gateway|quota|support|restart|advisory|maintenance|credential|secret|session)/i.test(path);
+export const editable=(path,projectId='astra')=>typeof path==='string'&&(projectId==='astra'&&team.some(a=>path===`agent-playbooks/${a.id}.md`)||(projectId==='meta-clinic'?/^apps\/(web\/(src|test)|api\/(app|test))\/[\w/.-]+\.(js|jsx|ts|tsx|css|rb)$/:/^(src|server|tests)\/[\w/.-]+\.(js|jsx|css)$/).test(path)&&!path.includes('..')&&!protectedFiles.has(path)&&!['server/projects.js','server/project-access.js','server/programs.js','server/agent-playbooks.js'].includes(path)&&!/(auth|gateway|quota|support|restart|advisory|maintenance|credential|secret|session)/i.test(path));
 const hash=value=>createHash('sha256').update(value).digest('hex');
 async function command(cwd,file,args,signal){const env={GIT_TERMINAL_PROMPT:'0'};for(const key of ['PATH','Path','SystemRoot','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','TEMP','TMP','USERPROFILE','HOME'])if(process.env[key])env[key]=process.env[key];const result=await execute(file,args,{cwd,signal,windowsHide:true,timeout:180000,maxBuffer:2*1024*1024,env});return result.stdout.trim();}
 export async function sourceSnapshot(root,priority=[],projectId='astra',query=''){
@@ -97,9 +98,11 @@ export async function sealEngineering(root,record,signal){
  await command(workspace,'git',['commit','-m','Improve '+projectInfo(record.projectId).name+': '+record.title.slice(0,100)],signal);
  return {commit:await command(workspace,'git',['rev-parse','HEAD'],signal)};
 }
-export async function mergeEngineering(root,record,signal){
+export async function mergeEngineering(root,record,signal,authorize=()=>{}){
+ authorize();
  if(await command(root,'git',['status','--porcelain'],signal))throw Error('Finish current repository changes before bringing in this improvement.');
  if(await command(root,'git',['rev-parse',record.branch],signal)!==record.commit)throw Error('The approved branch changed. Review it again.');
+ authorize();
  await command(root,'git',['merge','--ff-only',record.commit],signal);
  return {mergedAt:new Date().toISOString()};
 }
