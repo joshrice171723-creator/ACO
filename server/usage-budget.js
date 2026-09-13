@@ -9,6 +9,19 @@ const validInteger=(value,min,max)=>Number.isSafeInteger(value)&&value>=min&&val
 const dateValue=value=>Number.isFinite(Date.parse(value))?Date.parse(value):null;
 const tokensForRun=run=>Number.isSafeInteger(run?.tokens?.total)&&run.tokens.total>=0?run.tokens:normalizeTokens(run?.tokens);
 
+// Server-side accounting only: receipts do not become company activity or outcomes.
+// No agent response or browser route can create these records.
+export function recordExternalUsage(store,{sourceRunId,source,startedAt,totalTokens}){
+ sourceRunId=typeof sourceRunId==='string'?sourceRunId.trim():sourceRunId;
+ source=typeof source==='string'?source.trim():source;
+ if(typeof sourceRunId!=='string'||!sourceRunId.trim()||sourceRunId.length>200||typeof source!=='string'||!source.trim()||source.length>200||dateValue(startedAt)===null||Date.parse(startedAt)>Date.now()||!Number.isSafeInteger(totalTokens)||totalTokens<0)throw Error('A reported run ID, source, start time and nonnegative token total are required.');
+ const receipt={sourceRunId,source,startedAt:new Date(startedAt).toISOString(),tokens:{total:totalTokens},status:'completed'};
+ if(store.list('aiRuns').some(run=>run.id===sourceRunId))throw Error('This run is already counted as company activity.');
+ const existing=store.list('externalUsage').find(run=>run.sourceRunId===sourceRunId);
+ if(existing){if(existing.startedAt!==receipt.startedAt||existing.tokens?.total!==totalTokens)throw Error('The saved usage receipt conflicts with this run.');return existing;}
+ return store.add('externalUsage',receipt);
+}
+
 export function usageBudgetSettings(store){
  const saved=store.setting(SETTINGS_KEY,{});
  return {...DEFAULT_USAGE_BUDGET,...saved,windowMs:DEFAULT_USAGE_BUDGET.windowMs};
@@ -36,9 +49,13 @@ export function usageBudgetSnapshot(store,{at=Date.now(),activate=true}={}){
  const settings=usageBudgetSettings(store);
  const activatedAt=dateValue(store.setting(ACTIVATED_KEY,null));
  const windowStart=activate?activeWindow(store,at):activatedAt===null?null:Math.max(activatedAt,at-settings.windowMs);
- const runs=windowStart===null?[]:store.list('aiRuns').filter(run=>{
+ const inWindow=run=>{
   const started=dateValue(run.startedAt);return started!==null&&started>=windowStart&&started<=at;
- });
+ };
+ const companyRuns=windowStart===null?[]:store.list('aiRuns').filter(inWindow);
+ const companyIds=new Set(store.list('aiRuns').map(run=>run.id));
+ const externalRuns=windowStart===null?[]:store.list('externalUsage').filter(run=>!companyIds.has(run.sourceRunId)&&inWindow(run));
+ const runs=[...companyRuns,...externalRuns];
  const reported=runs.filter(run=>tokensForRun(run).total!==null);
  const tokens=reported.reduce((sum,run)=>sum+tokensForRun(run).total,0);
  const unknown=runs.filter(run=>run.status!=='running'&&tokensForRun(run).total===null);
@@ -46,7 +63,8 @@ export function usageBudgetSnapshot(store,{at=Date.now(),activate=true}={}){
  const overTokens=tokens>=settings.capTokens;
  const overRuns=runs.length>=settings.maxRuns;
  const reason=!settings.enabled?null:unknown.length?'A recent provider response did not report token usage. The usage budget cannot safely start another job until that run leaves the rolling 24-hour window.':overTokens?`The 24-hour reported-token budget of ${settings.capTokens.toLocaleString()} has been reached.`:overRuns?`The 24-hour run budget of ${settings.maxRuns} has been reached.`:null;
- return {settings,activatedAt:windowStart===null?null:new Date(dateValue(store.setting(ACTIVATED_KEY,null))).toISOString(),windowStart:windowStart===null?null:new Date(windowStart).toISOString(),nextChangeAt,runs:runs.length,reportedRuns:reported.length,unknownRuns:unknown.length,reportedTokens:tokens,remainingTokens:settings.enabled?Math.max(0,settings.capTokens-tokens):null,remainingRuns:settings.enabled?Math.max(0,settings.maxRuns-runs.length):null,allowed:!settings.enabled||!reason,reason,mayOvershoot:'A single response can exceed the remaining reported-token budget; Astra stops before the next queued job.'};
+ const externalReportedTokens=externalRuns.reduce((sum,run)=>sum+(tokensForRun(run).total??0),0);
+ return {settings,activatedAt:windowStart===null?null:new Date(dateValue(store.setting(ACTIVATED_KEY,null))).toISOString(),windowStart:windowStart===null?null:new Date(windowStart).toISOString(),nextChangeAt,runs:runs.length,reportedRuns:reported.length,unknownRuns:unknown.length,reportedTokens:tokens,companyReportedTokens:tokens-externalReportedTokens,externalReportedTokens,externalRuns:externalRuns.length,externalSources:[...new Set(externalRuns.map(run=>run.source))],remainingTokens:settings.enabled?Math.max(0,settings.capTokens-tokens):null,remainingRuns:settings.enabled?Math.max(0,settings.maxRuns-runs.length):null,allowed:!settings.enabled||!reason,reason,mayOvershoot:'A single response can exceed the remaining reported-token budget; Astra stops before the next queued job.'};
 }
 
 export function checkUsageBudget(store,options={}){

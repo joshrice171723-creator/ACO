@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import express from 'express';
 import {openStore} from '../server/store.js';
-import {checkUsageBudget,recordUsageBudget,updateUsageBudget,usageBudgetSnapshot} from '../server/usage-budget.js';
+import {checkUsageBudget,recordUsageBudget,updateUsageBudget,usageBudgetSnapshot,recordExternalUsage} from '../server/usage-budget.js';
 import {usageBudgetRouter} from '../server/usage-budget-routes.js';
 import {createWorker} from '../server/worker.js';
 import {normalizeTokens} from '../server/usage.js';
@@ -13,6 +13,18 @@ import {normalizeTokens} from '../server/usage.js';
 const at=Date.parse('2026-09-13T12:00:00Z');
 const fixture=()=>openStore(join(mkdtempSync(join(tmpdir(),'astra-usage-budget-')),'test.sqlite'));
 const run=(store,{startedAt=new Date(at).toISOString(),total=1}={})=>store.add('aiRuns',{jobId:crypto.randomUUID(),ownerId:'founder',agentId:'sales',title:'Synthetic usage run',status:'completed',startedAt,tokens:total===null?normalizeTokens(null):normalizeTokens({total_tokens:total})});
+
+test('isolated trial receipts share the allowance without becoming company work or being counted twice',()=>{
+ const store=fixture();try{
+  checkUsageBudget(store,{at});updateUsageBudget(store,{enabled:true,capTokens:10000,maxRuns:80});const company=run(store,{total:6000});
+  const receipt={sourceRunId:'isolated-run',source:'Isolated delivery trial',startedAt:new Date(at).toISOString(),totalTokens:4000};
+  recordExternalUsage(store,receipt);recordExternalUsage(store,{...receipt,sourceRunId:'  isolated-run  ',source:'Same run, another label'});
+  let budget=checkUsageBudget(store,{at:at+1});assert.equal(budget.reportedTokens,10000);assert.equal(budget.companyReportedTokens,6000);assert.equal(budget.externalReportedTokens,4000);assert.equal(budget.runs,2);assert.equal(budget.allowed,false);assert.deepEqual(budget.externalSources,['Isolated delivery trial']);
+  assert.equal(store.list('aiRuns').length,1);assert.equal(store.list('outcomeEvents').length,0);
+  assert.throws(()=>recordExternalUsage(store,{...receipt,totalTokens:4001}),/conflicts/);assert.throws(()=>recordExternalUsage(store,{...receipt,sourceRunId:company.id}),/already counted/);assert.throws(()=>recordExternalUsage(store,{...receipt,sourceRunId:'unknown',totalTokens:null}),/required/);
+  budget=checkUsageBudget(store,{at:at+86400001});assert.equal(budget.reportedTokens,0);assert.equal(budget.externalRuns,0);assert.equal(budget.allowed,true);
+ }finally{store.db.close();}
+});
 
 test('activating the budget excludes historical usage and returns its full rolling snapshot',()=>{
  const store=fixture();try{run(store,{startedAt:new Date(at-3600000).toISOString(),total:4000000});const snapshot=checkUsageBudget(store,{at});assert.equal(snapshot.allowed,true);assert.equal(snapshot.reportedTokens,0);assert.equal(snapshot.runs,0);assert.equal(snapshot.settings.capTokens,2000000);assert.equal(snapshot.settings.maxRuns,80);assert.match(snapshot.mayOvershoot,/next queued job/);}finally{store.db.close();}
