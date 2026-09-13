@@ -165,13 +165,20 @@ async function findParentEmail(clinic,pages,options){
 export async function enrichClinicContact(clinic,{signal,fetcher=fetch,resolver=resolveHost}={}){
  const base={...clinic,website:clinic.website||'',email:clinic.email||'',websiteStatus:clinic.website?'verified':'not_found',emailStatus:clinic.emailStatus||'not_found',contactFormUrl:clinic.contactFormUrl||'',contactRoute:'none',enrichmentStatus:'completed'};
  try{
-  const options={signal,fetcher,resolver},addressParts=String(clinic.address||'').split(',').map(part=>part.trim()).filter(Boolean),cityState=addressParts.length>=3?addressParts.slice(-3,-1).join(' '):clinic.address,candidates=await searchPublicWeb(`"${clinic.name}" ${cityState} ${clinic.phone||''}`.trim(),options);let verified=null;
-  for(const candidate of candidates.filter(url=>!thirdPartyHost(url.hostname)).slice(0,3)){
+  const options={signal,fetcher,resolver},addressParts=String(clinic.address||'').split(',').map(part=>part.trim()).filter(Boolean),cityState=addressParts.length>=3?addressParts.slice(-3,-1).join(' '):clinic.address;let candidates=await searchPublicWeb(`"${clinic.name}" ${cityState} ${clinic.phone||''}`.trim(),options),verified=null;
+  const verifyCandidate=async candidate=>{
    try{
     const page=await fetchText(candidate,{signal,fetcher,resolver}),pages=[page];let plain=textOf(page.html),name=nameMatches(clinic,plain),address=addressMatches(clinic.address,plain),phone=phoneMatches(clinic,plain);
     if(name&&!address&&!phone){const corroborating=extractLinks(page.html,page.url).find(url=>url.origin===page.url.origin&&/(?:about|contact|location)/i.test(url.pathname));if(corroborating)try{pages.push(await fetchText(corroborating,{signal,fetcher,resolver}));plain=pages.map(item=>textOf(item.html)).join(' ');address=addressMatches(clinic.address,plain);phone=phoneMatches(clinic,plain);}catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}}
-    if((name&&(address||phone))||(address&&phone)){verified={...page,pages};break;}
+    if((name&&(address||phone))||(address&&phone))return {...page,pages};
    }catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}
+   return null;
+  };
+  for(const candidate of candidates.filter(url=>!thirdPartyHost(url.hostname)).slice(0,3)){verified=await verifyCandidate(candidate);if(verified)break;}
+  if(!verified){
+   let fallback=[];try{fallback=await searchPublicWeb(`"${clinic.name}" ${cityState} contact`.trim(),options);}catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}
+   const fresh=fallback.filter(url=>!candidates.some(existing=>existing.href===url.href));candidates=[...candidates,...fresh];
+   for(const candidate of fresh.filter(url=>!thirdPartyHost(url.hostname)).slice(0,3)){verified=await verifyCandidate(candidate);if(verified)break;}
   }
   const origin=verified?.url.origin,pages=verified?.pages||[],links=verified?extractLinks(verified.html,verified.url).filter((url,index,all)=>url.origin===origin&&PAGE_WORDS.test(url.pathname)&&all.findIndex(other=>other.href===url.href)===index).sort((a,b)=>pagePriority(a)-pagePriority(b)).slice(0,2):[];
   for(const link of links){if(pages.length>=3||pages.some(page=>page.url.href===link.href))continue;try{pages.push(await fetchText(link,options));}catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}}

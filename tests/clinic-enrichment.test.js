@@ -36,6 +36,18 @@ test('unmatched search results are rejected and retain the authorized-official p
  assert.equal(result.contactRoute,'authorized_official_phone');
 });
 
+test('a contact-focused retry finds the official clinic site after the broad query misses it',async()=>{
+ const queries=[];const fetcher=async value=>{
+  const url=new URL(value);
+  if(url.hostname==='html.duckduckgo.com'){const query=url.searchParams.get('q');queries.push(query);return response(query.includes('contact')?'<a class="result__a" href="https://syntheticclinic.example/contact">Official contact</a>':'<a class="result__a" href="https://unrelated.example/">Unrelated</a>');}
+  if(url.hostname==='unrelated.example')return response('<h1>Different organization</h1><p>Elsewhere</p>');
+  if(url.hostname==='syntheticclinic.example')return response('<h1>Synthetic Care Partners LLC</h1><p>100 Example Street, Sample City, IL 60601 · (202) 555-0100</p><a href="mailto:office@syntheticclinic.example">Email the office</a>');
+  throw Error('Unexpected URL '+url.href);
+ };
+ const result=await enrichClinicContact(clinic,{fetcher,resolver});
+ assert.equal(result.website,'https://syntheticclinic.example/');assert.equal(result.email,'office@syntheticclinic.example');assert.equal(result.emailStatus,'published_clinic');assert.equal(queries.length,2);assert.match(queries[1],/contact/);
+});
+
 test('an exact email published on a matching public LinkedIn page is accepted as third-party evidence',async()=>{
  const fetcher=async url=>String(url).startsWith('https://html.duckduckgo.com/html/')?response('<a class="result__a" href="https://www.linkedin.com/in/avery-leader">Profile</a>'):response('<h1>Avery Leader</h1><p>Chief Executive Officer at Synthetic Care Partners LLC in Sample City</p><p>avery.leader@syntheticclinic.example</p>');
  const result=await enrichClinicContact(clinic,{fetcher,resolver});
