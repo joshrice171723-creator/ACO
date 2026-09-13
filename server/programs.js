@@ -158,7 +158,11 @@ export function finishProgram(store,job,output){
   if(job.programStage!=='review'||!task.result||task.resultHash!==digest(task.result))fail(409,'Work changed after it was submitted for review.');
   const review={summary:value.summary,approved:value.approved===true,agentId:job.agentId,jobId:job.id,resultHash:task.resultHash,at:now()};
   if(job.agentId===(task.result.noChange?task.result.authorAgentId:task.agentId))fail(403,'A different teammate must review the work.');
-  if(!review.approved){const rejectedEvidenceHash=digest({deliverable:task.result.deliverable,evidence:task.result.evidence,noChange:task.result.noChange}),unchanged=task.rejectedEvidenceHash===rejectedEvidenceHash,canRetry=task.attempts<3&&!unchanged;saveTask(store,p,{...task,review,rejectedEvidenceHash,status:canRetry?'pending':'needs_input',attempts:task.attempts+1,feedback:value.summary,error:canRetry?null:unchanged?'The same deliverable was rejected again without changed evidence. CEO owns recovery.':'The team needs help after three revisions.',recovery:canRetry?task.recovery:{kind:'review_recovery',ownerAgentId:'ceo',status:'needs_attention',reason:value.summary}});return;}
+  // Execution receipts prove provenance, not changed findings. Keep them in the
+  // reviewed result, but exclude this server-generated receipt from retry comparison.
+  const receipt=`Recorded discovery job ${task.result.jobId} for improvement ${task.improvementId}`;
+  const comparisonEvidence=task.result.noChange?task.result.evidence.filter(item=>item!==receipt):task.result.evidence;
+  if(!review.approved){const rejectedEvidenceHash=digest({deliverable:task.result.deliverable,evidence:comparisonEvidence,noChange:task.result.noChange}),unchanged=task.rejectedEvidenceHash===rejectedEvidenceHash,canRetry=task.attempts<3&&!unchanged;saveTask(store,p,{...task,review,rejectedEvidenceHash,status:canRetry?'pending':'needs_input',attempts:task.attempts+1,feedback:value.summary,error:canRetry?null:unchanged?'The same deliverable was rejected again without changed evidence. CEO owns recovery.':'The team needs help after three revisions.',recovery:canRetry?task.recovery:{kind:'review_recovery',ownerAgentId:'ceo',status:'needs_attention',reason:value.summary}});return;}
   let status=value.needsFounder===true||task.kind==='decision'?'needs_input':task.kind==='external'?'waiting_external':'completed';
   let emailId=task.emailId;
   if(status==='waiting_external'&&task.result.emailDraft&&!emailId){

@@ -94,3 +94,23 @@ test('a reviewed no-change report credits its actual author without claiming int
  await schedulePrograms(f.store,f.root);await schedulePrograms(f.store,f.root);task=f.store.get('programs',p.id).tasks[0];job=f.store.get('jobs',task.jobId);assert.notEqual(job.agentId,'product');
  await finish(f,p,{approved:true,summary:'The inspected source satisfies conditional acceptance.'});const outcome=f.store.list('outcomeEvents')[0];assert.equal(outcome.authorAgentId,'product');assert.equal(outcome.commit,null);assert.equal(outcome.kind,'source_assessment');
 });
+
+test('new discovery job IDs do not make an unchanged rejected source assessment new evidence',async t=>{
+ for(const changedSource of [false,true]){
+  const f=fixture(t),p=createProgram(f.store,f.owner,{title:'Synthetic repeat assessment',brief:'Review existing source without repeating rejected evidence.',requestId:'repeat-assessment'});
+  await schedulePrograms(f.store,f.root);let job=f.store.get('jobs',f.store.get('programs',p.id).planJobId);
+  finishProgram(f.store,job,JSON.stringify({summary:'Bounded code task',tasks:[{key:'build',title:'Inspect a label',description:'Change the label only when absent.',agentId:'builder',kind:'build',projectId:'astra',dependsOn:[],acceptance:['The requested label exists with source evidence.']}]}));f.store.put('jobs',{...job,status:'completed'});
+  const discoveryIds=[];
+  for(let attempt=0;attempt<2;attempt++){
+   await schedulePrograms(f.store,f.root);const task=f.store.get('programs',p.id).tasks[0],record=f.store.get('improvements',task.improvementId);job=f.store.get('jobs',record.jobId);discoveryIds.push(job.id);
+   f.store.put('improvements',{...record,status:'no_change',noChangeReport:{summary:'The label already exists.',deliverable:'The requested label is implemented.',evidence:[changedSource&&attempt?'src/example.js:2 at revision-b':'src/example.js:1 at revision-a']}});f.store.put('jobs',{...job,status:'completed'});
+   await schedulePrograms(f.store,f.root);await schedulePrograms(f.store,f.root);
+   await finish(f,p,{approved:false,summary:'This source assessment does not yet meet the acceptance criteria.'});
+  }
+  assert.notEqual(discoveryIds[0],discoveryIds[1]);
+  const result=f.store.get('programs',p.id).tasks[0];
+  assert.equal(result.status,changedSource?'pending':'needs_input');
+  if(!changedSource){assert.match(result.error,/same deliverable/);assert.equal(result.recovery.ownerAgentId,'ceo');}
+  assert.equal(f.store.list('outcomeEvents').length,0);
+ }
+});
