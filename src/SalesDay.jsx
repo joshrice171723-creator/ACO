@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {Phone,ArrowRight,MessageSquare,Search} from 'lucide-react';
+import {Phone,ArrowRight,MessageSquare} from 'lucide-react';
 import './company-work.css';
 import NovaWork from './NovaWork.jsx';
 
@@ -14,7 +14,7 @@ export default function SalesDay({data,api,onGo,onOpen,onHelp,onNova}){
  return <div className="sales-day">
   <NovaWork jobs={data.jobs} paused={data.paused} agentPaused={data.team.find(a=>a.id==='sales')?.paused} available={data.activityAvailable} onOpen={j=>onOpen('result',j)} onProfile={onNova}/>
   <section className="sales-next"><div><h2>Let’s start your next conversation.</h2><p>Nova helps you get ready. You bring the people skills.</p></div>
-   {next?<><h3>{next.title}</h3><p>{next.startsAt?new Date(next.startsAt).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'Pick a time for this call.'}</p><button className="btn primary" onClick={()=>onOpen('meetings',next)}><Phone size={18}/>Get ready for this call</button></>:clinic?<><h3>{clinic.name}</h3><p>{clinic.contact?`Ask for ${clinic.contact}.`:'Ask who chooses the clinic’s software.'}</p><button className="btn primary" onClick={()=>onHelp({action:'research',accountId:clinic.id})}>Help me talk to this clinic <ArrowRight size={18}/></button></>:<><h3>Find a clinic to talk to.</h3><p>Choose a place. Nova will help find clinics and phone numbers.</p><button className="btn primary" onClick={()=>onGo('discover')}><Search size={18}/>Find clinics</button></>}
+   {next?<><h3>{next.title}</h3><p>{next.startsAt?new Date(next.startsAt).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'Pick a time for this call.'}</p><button className="btn primary" onClick={()=>onOpen('meetings',next)}><Phone size={18}/>Get ready for this call</button></>:clinic?<><h3>{clinic.name}</h3><p>{clinic.contact?`Ask for ${clinic.contact}.`:'Ask who chooses the clinic’s software.'}</p><button className="btn primary" onClick={()=>onHelp({action:'research',accountId:clinic.id})}>Help me talk to this clinic <ArrowRight size={18}/></button></>:<><h3>Start with your clinic list.</h3><p>Use My clinics to review the places you are already pursuing.</p><button className="btn primary" onClick={()=>onGo('accounts')}>Open my clinics</button></>}
   </section>
   <nav className="sales-shortcuts" aria-label="Your sales work"><button onClick={()=>onGo('accounts')}><strong>{clinics.length}</strong><span>Clinics to talk to</span></button><button onClick={()=>onGo('mail')}><strong>{drafts.length}</strong><span>Emails to check</span></button><button onClick={()=>onGo('meetings')}><strong>{calls.length}</strong><span>Calls to plan</span></button></nav>
   <section className="talk-guide"><h2>Keep the call simple.</h2><ol><li><strong>Ask</strong><p>“What do you use to run your clinic?”</p></li><li><strong>Listen</strong><p>“What takes too much time?”</p></li><li><strong>Agree on a next step</strong><p>“Would you like to set a time to learn more?”</p></li></ol><button className="btn" onClick={()=>onOpen('meetings',{status:'Proposed',duration:'30'})}>Save my call notes</button></section>
