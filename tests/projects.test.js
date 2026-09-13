@@ -34,6 +34,33 @@ test('source snapshot reads committed code and instructions, never uncommitted f
  const snapshot=await sourceSnapshot(projectRoot(root,'meta-clinic'),[],'meta-clinic');
  assert.equal(snapshot.project.purpose,'Main product');assert.match(snapshot.files[0].content,/old/);assert.equal(snapshot.instructions[0].path,'AGENTS.md');assert.doesNotMatch(JSON.stringify(snapshot),/PRIVATE WORK|EXCLUDED DATA/);
 });
+
+test('builder snapshots prioritize local dependencies without granting writes to protected contracts',async t=>{
+ const {root,store,owner}=fixture(t),git=args=>execFileSync('git',args,{cwd:root,windowsHide:true,stdio:'pipe'}).toString().trim();
+ git(['init']);git(['config','user.name','Synthetic']);git(['config','user.email','synthetic@example.invalid']);
+ mkdirSync(join(root,'server'));mkdirSync(join(root,'tests'));
+ writeFileSync(join(root,'.gitignore'),'state.sqlite*\n');
+ writeFileSync(join(root,'server/sales.js'),"import {verify} from './clinic-enrichment.js'; import {save} from './store.js'; import config from '../private-settings.json'; export const run=()=>verify(save);\n");
+ writeFileSync(join(root,'server/clinic-enrichment.js'),"export {save as verify} from './store.js';\n");
+ writeFileSync(join(root,'server/store.js'),'export const save="SYNTHETIC COMMITTED CONTRACT";\n');
+ writeFileSync(join(root,'server/conversations.js'),'export const history="SYNTHETIC REQUESTED CONTRACT";\n');
+ writeFileSync(join(root,'private-settings.json'),'SYNTHETIC EXCLUDED CONFIG');
+ writeFileSync(join(root,'tests/sales.test.js'),"import '../server/sales.js';\n");
+ for(let i=0;i<30;i++)writeFileSync(join(root,`server/sales-noise-${i}.js`),'export const noise=true;\n');
+ git(['add','.']);git(['commit','-m','Synthetic dependency context']);
+ writeFileSync(join(root,'server/store.js'),'UNCOMMITTED CONTRACT');
+ const snapshot=await sourceSnapshot(root,['server/sales.js','tests/sales.test.js'],'astra','sales');
+ assert.deepEqual(snapshot.files.slice(0,2).map(f=>f.path),['server/sales.js','tests/sales.test.js']);
+ const contract=snapshot.files.find(f=>f.path==='server/store.js');assert.ok(contract);assert.equal(contract.readOnly,true);assert.match(contract.content,/SYNTHETIC COMMITTED CONTRACT/);
+ assert.ok(snapshot.files.some(f=>f.path==='server/clinic-enrichment.js'));assert.equal(snapshot.permittedFiles.includes('server/store.js'),false);assert.equal(editable('server/store.js'),false);
+ assert.doesNotMatch(JSON.stringify(snapshot),/UNCOMMITTED CONTRACT|SYNTHETIC EXCLUDED CONFIG/);assert.ok(snapshot.files.length<=24);assert.ok(snapshot.files.reduce((n,f)=>n+f.content.length,0)<=90000);
+ assert.deepEqual(snapshot.omittedDependencies,[]);
+ const record=store.add('improvements',{ownerId:owner.id,projectId:'astra',title:'Synthetic retry',status:'build',history:[],plan:{files:['server/sales.js','tests/sales.test.js']}});
+ const job=store.add('jobs',{ownerId:owner.id,agentId:'builder',status:'queued',improvementId:record.id,improvementStage:'build',output:JSON.stringify({blocked:true,blocker:'Need server/conversations.js and server/store.js.',requiredSourceFiles:['private-settings.json','../../private-settings.json']})});store.put('improvements',{...record,jobId:job.id});
+ const retry=await improvementContext(store,root,job);
+ assert.ok(retry.data.source.files.some(f=>f.path==='server/conversations.js'&&f.readOnly));assert.doesNotMatch(JSON.stringify(retry.data.source),/SYNTHETIC EXCLUDED CONFIG/);assert.deepEqual(retry.data.execution.approvedFiles,record.plan.files);
+ const fenced=await improvementContext(store,root,{...job,output:'```json\n'+job.output+'\n```'});assert.deepEqual(fenced.data.source.files.map(f=>f.path),retry.data.source.files.map(f=>f.path));
+});
 test('project selection is persisted and cannot be changed by follow-up text',t=>{
  const {store,owner}=fixture(t);const job=createJob(store,owner,{agentId:'product',prompt:'Review synthetic product',projectId:'meta-clinic'});
  store.put('jobs',{...job,status:'completed',output:'Synthetic review'});

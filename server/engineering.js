@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {readFileSync,writeFileSync,mkdirSync,existsSync,lstatSync,realpathSync,symlinkSync} from 'node:fs';
-import {resolve,dirname,sep} from 'node:path';
+import {resolve,dirname,sep,posix} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 import {projectInfo} from './projects.js';
 import {team} from './team.js';
@@ -9,20 +9,38 @@ import {team} from './team.js';
 const execute=promisify(execFile);
 const protectedFiles=new Set(['server/index.js','server/worker.js','server/jobs.js','server/store.js','server/policy.js','server/engineering.js','server/improvements.js','server/employee-improvements.js','server/targeting.js','server/targeting-autonomy.js','server/team.js','server/models.js','server/subscription-policy.js','server/dev-preview.js','server/google.js','server/handoffs.js','server/conversations.js']);
 export const editable=(path,projectId='astra')=>typeof path==='string'&&(projectId==='astra'&&team.some(a=>path===`agent-playbooks/${a.id}.md`)||(projectId==='meta-clinic'?/^apps\/(web\/(src|test)|api\/(app|test))\/[\w/.-]+\.(js|jsx|ts|tsx|css|rb)$/:/^(src|server|tests)\/[\w/.-]+\.(js|jsx|css)$/).test(path)&&!path.includes('..')&&!protectedFiles.has(path)&&!['server/projects.js','server/project-access.js','server/programs.js','server/agent-playbooks.js'].includes(path)&&!/(auth|gateway|quota|support|restart|advisory|maintenance|credential|secret|session)/i.test(path));
+// Source inspection does not grant write access to the server-owned execution and data contracts.
+const readable=(path,projectId)=>editable(path,projectId)||(projectId==='astra'&&(protectedFiles.has(path)||['server/projects.js','server/project-access.js','server/programs.js','server/agent-playbooks.js'].includes(path)));
+function localDependencies(path,content,available){
+ const paths=[];
+ for(const match of content.matchAll(/\b(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s*)['"](\.[^'"]+)['"]/g)){
+  const base=posix.normalize(posix.join(posix.dirname(path),match[1]));
+  const resolved=[base,...['.js','.jsx','.ts','.tsx','.css'].map(ext=>base+ext),...['.js','.jsx','.ts','.tsx'].map(ext=>base+'/index'+ext)].find(candidate=>available.has(candidate));
+  if(resolved&&!paths.includes(resolved))paths.push(resolved);
+ }
+ return paths;
+}
 const hash=value=>createHash('sha256').update(value).digest('hex');
 async function command(cwd,file,args,signal){const env={GIT_TERMINAL_PROMPT:'0'};for(const key of ['PATH','Path','SystemRoot','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','TEMP','TMP','USERPROFILE','HOME'])if(process.env[key])env[key]=process.env[key];const result=await execute(file,args,{cwd,signal,windowsHide:true,timeout:180000,maxBuffer:2*1024*1024,env});return result.stdout.trim();}
 export async function sourceSnapshot(root,priority=[],projectId='astra',query=''){
  projectInfo(projectId);
  const base=await command(root,'git',['rev-parse','HEAD']);
  const tracked=(await command(root,'git',['ls-tree','-r','--name-only',base])).split(/\r?\n/);
- const files=tracked.filter(path=>editable(path,projectId));
+ const files=tracked.filter(path=>editable(path,projectId)),available=new Set(tracked.filter(path=>readable(path,projectId)));
  const words=[...new Set(query.toLowerCase().match(/[a-z]{4,}/g)||[])];
  const score=path=>(priority.includes(path)?10000:0)+words.filter(word=>path.toLowerCase().includes(word)).length;
- let budget=90000;const sources=[];
- for(const path of [...files].sort((a,b)=>score(b)-score(a))){if(sources.length>=24||budget<1000)break;const content=await command(root,'git',['show',`${base}:${path}`]);if(content.length>budget)continue;budget-=content.length;sources.push({path,content});}
+ let budget=90000;const sources=[],seen=new Set(),dependencies=new Set();
+ const planned=priority.filter(path=>available.has(path)),relatedQueue=[],remaining=[...available].sort((a,b)=>score(b)-score(a));
+ while(planned.length||relatedQueue.length||remaining.length){
+  if(sources.length>=24||budget<1000)break;
+  const path=planned.length?planned.shift():relatedQueue.length?relatedQueue.shift():remaining.shift();if(seen.has(path))continue;seen.add(path);
+  const content=await command(root,'git',['show',`${base}:${path}`]);if(content.length>budget)continue;
+  budget-=content.length;sources.push({path,content,readOnly:!editable(path,projectId)});
+  const related=localDependencies(path,content,available);related.forEach(file=>dependencies.add(file));relatedQueue.push(...related.filter(file=>!seen.has(file)));
+ }
  const instructions=[];
  for(const path of tracked.filter(p=>(p==='AGENTS.md'||p.endsWith('/AGENTS.md'))&&sources.some(f=>p==='AGENTS.md'||f.path.startsWith(p.slice(0,-9))))){instructions.push({path,content:await command(root,'git',['show',`${base}:${path}`])});}
- return {project:projectInfo(projectId),base,permittedFiles:files,files:sources,instructions,coverage:'Committed source only. Files omitted from this bounded snapshot have not been inspected.'};
+ return {project:projectInfo(projectId),base,permittedFiles:files,files:sources,instructions,omittedDependencies:[...dependencies].filter(path=>!sources.some(file=>file.path===path)),coverage:'Committed source only. Planned files and their local source dependencies are prioritized within 24 files and 90,000 characters. Files marked readOnly provide contracts, not permission to edit. Files omitted from this bounded snapshot have not been inspected.'};
 }
 export async function prepareEngineering(root,id,signal,projectId='astra'){
  if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid engineering case.');
@@ -45,7 +63,7 @@ function checkWorkspace(root,caseRecord){
  if(caseRecord.workspace!==expected||!existsSync(expected)||realpathSync(expected)!==expected)throw Error('The selected engineering checkout is unavailable.');
  return expected;
 }
-export async function engineeringContext(root,record){return sourceSnapshot(record.workspace?checkWorkspace(root,record):root,record.plan?.files||[],record.projectId||'astra',record.description||'');}
+export async function engineeringContext(root,record){return sourceSnapshot(record.workspace?checkWorkspace(root,record):root,[...(record.plan?.files||[]),...(record.requestedSource||[])],record.projectId||'astra',record.description||'');}
 export async function applyEngineering(root,record,files,signal){
  const workspace=checkWorkspace(root,record);
  if(!Array.isArray(files)||!files.length||files.length>8)throw Error('Forge must return one to eight complete changed files.');
