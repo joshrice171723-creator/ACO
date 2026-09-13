@@ -8,6 +8,7 @@ const HOLD_KEY='usageBudgetHold';
 const validInteger=(value,min,max)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
 const dateValue=value=>Number.isFinite(Date.parse(value))?Date.parse(value):null;
 const tokensForRun=run=>Number.isSafeInteger(run?.tokens?.total)&&run.tokens.total>=0?run.tokens:normalizeTokens(run?.tokens);
+const observedTokensForRun=run=>tokensForRun(run).total===null&&run?.usageObservation?.coverage==='partial_lower_bound'&&Number.isSafeInteger(run.usageObservation.tokens?.total)&&run.usageObservation.tokens.total>=0?run.usageObservation.tokens.total:0;
 
 // Server-side accounting only: receipts do not become company activity or outcomes.
 // No agent response or browser route can create these records.
@@ -57,14 +58,15 @@ export function usageBudgetSnapshot(store,{at=Date.now(),activate=true}={}){
  const externalRuns=windowStart===null?[]:store.list('externalUsage').filter(run=>!companyIds.has(run.sourceRunId)&&inWindow(run));
  const runs=[...companyRuns,...externalRuns];
  const reported=runs.filter(run=>tokensForRun(run).total!==null);
- const tokens=reported.reduce((sum,run)=>sum+tokensForRun(run).total,0);
+ const completeTokens=reported.reduce((sum,run)=>sum+tokensForRun(run).total,0),partialRuns=runs.filter(run=>tokensForRun(run).total===null&&observedTokensForRun(run)>0),partialObservedTokens=partialRuns.reduce((sum,run)=>sum+observedTokensForRun(run),0),tokens=completeTokens+partialObservedTokens;
  const unknown=runs.filter(run=>run.status!=='running'&&tokensForRun(run).total===null);
  const nextChangeAt=runs.length?new Date(Math.min(...runs.map(run=>dateValue(run.startedAt)+settings.windowMs))).toISOString():null;
  const overTokens=tokens>=settings.capTokens;
  const overRuns=runs.length>=settings.maxRuns;
- const reason=!settings.enabled?null:unknown.length?'A recent provider response did not report token usage. The usage budget cannot safely start another job until that run leaves the rolling 24-hour window.':overTokens?`The 24-hour reported-token budget of ${settings.capTokens.toLocaleString()} has been reached.`:overRuns?`The 24-hour run budget of ${settings.maxRuns} has been reached.`:null;
+ const reason=!settings.enabled?null:overTokens?`The 24-hour reported-token budget of ${settings.capTokens.toLocaleString()} has been reached.`:overRuns?`The 24-hour run budget of ${settings.maxRuns} has been reached.`:null;
  const externalReportedTokens=externalRuns.reduce((sum,run)=>sum+(tokensForRun(run).total??0),0);
- return {settings,activatedAt:windowStart===null?null:new Date(dateValue(store.setting(ACTIVATED_KEY,null))).toISOString(),windowStart:windowStart===null?null:new Date(windowStart).toISOString(),nextChangeAt,runs:runs.length,reportedRuns:reported.length,unknownRuns:unknown.length,reportedTokens:tokens,companyReportedTokens:tokens-externalReportedTokens,externalReportedTokens,externalRuns:externalRuns.length,externalSources:[...new Set(externalRuns.map(run=>run.source))],remainingTokens:settings.enabled?Math.max(0,settings.capTokens-tokens):null,remainingRuns:settings.enabled?Math.max(0,settings.maxRuns-runs.length):null,allowed:!settings.enabled||!reason,reason,mayOvershoot:'A single response can exceed the remaining reported-token budget; Astra stops before the next queued job.'};
+ const remaining=settings.enabled?Math.max(0,settings.capTokens-tokens):null,telemetryWarning=unknown.length?(partialRuns.length?`At least ${partialObservedTokens.toLocaleString()} tokens were observed across ${unknown.length} incomplete run${unknown.length===1?'':'s'}. Final provider usage was not reported, so the remaining ${remaining===null?'token estimate':remaining.toLocaleString()+' tokens'} is an upper bound.`:`${unknown.length} incomplete run${unknown.length===1?'':'s'} has no final provider usage or observed transcript total. The remaining ${remaining===null?'token estimate':remaining.toLocaleString()+' tokens'} is an upper bound.`):null;
+ return {settings,activatedAt:windowStart===null?null:new Date(dateValue(store.setting(ACTIVATED_KEY,null))).toISOString(),windowStart:windowStart===null?null:new Date(windowStart).toISOString(),nextChangeAt,runs:runs.length,reportedRuns:reported.length,completeReportedTokens:completeTokens,partialRuns:partialRuns.length,partialObservedTokens,unknownRuns:unknown.length,reportedTokens:tokens,companyReportedTokens:tokens-externalReportedTokens,externalReportedTokens,externalRuns:externalRuns.length,externalSources:[...new Set(externalRuns.map(run=>run.source))],remainingTokens:remaining,remainingTokensIsUpperBound:unknown.length>0,remainingRuns:settings.enabled?Math.max(0,settings.maxRuns-runs.length):null,allowed:!settings.enabled||!reason,reason,usageWarnings:telemetryWarning?[telemetryWarning]:[],mayOvershoot:telemetryWarning||'A single response can exceed the remaining token budget; Astra stops before the next queued job.'};
 }
 
 export function checkUsageBudget(store,options={}){

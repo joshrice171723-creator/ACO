@@ -8,7 +8,7 @@ import {openStore} from '../server/store.js';
 import {checkUsageBudget,recordUsageBudget,updateUsageBudget,usageBudgetSnapshot,recordExternalUsage} from '../server/usage-budget.js';
 import {usageBudgetRouter} from '../server/usage-budget-routes.js';
 import {createWorker} from '../server/worker.js';
-import {normalizeTokens} from '../server/usage.js';
+import {normalizeTokens,recordInterruptedUsageObservation} from '../server/usage.js';
 
 const at=Date.parse('2026-09-13T12:00:00Z');
 const fixture=()=>openStore(join(mkdtempSync(join(tmpdir(),'astra-usage-budget-')),'test.sqlite'));
@@ -35,9 +35,17 @@ test('exact token and run limits hold queued work, then clear as the rolling win
  run(store,{startedAt:new Date(later).toISOString(),total:1});run(store,{startedAt:new Date(later).toISOString(),total:1});snapshot=checkUsageBudget(store,{at:later+1});assert.equal(snapshot.allowed,false);assert.match(snapshot.reason,/run budget/);
  }finally{store.db.close();}
 });
-test('unknown new-run usage pauses safely and cached tokens are not charged twice',()=>{
- const store=fixture();try{checkUsageBudget(store,{at});run(store,{total:null});let snapshot=recordUsageBudget(store,{at});assert.equal(snapshot.allowed,false);assert.equal(snapshot.unknownRuns,1);assert.match(snapshot.reason,/did not report token usage/);
+test('unknown new-run usage is flagged without freezing work and cached tokens are not charged twice',()=>{
+ const store=fixture();try{checkUsageBudget(store,{at});run(store,{total:null});let snapshot=recordUsageBudget(store,{at});assert.equal(snapshot.allowed,true);assert.equal(snapshot.unknownRuns,1);assert.match(snapshot.mayOvershoot,/1 incomplete run has no final provider usage or observed transcript total/);
  const second=fixture();try{checkUsageBudget(second,{at});second.add('aiRuns',{jobId:'cached',ownerId:'founder',agentId:'sales',title:'Cached subset',status:'completed',startedAt:new Date(at).toISOString(),tokens:normalizeTokens({prompt_tokens:100,completion_tokens:20,prompt_tokens_details:{cached_tokens:80}})});snapshot=recordUsageBudget(second,{at});assert.equal(snapshot.reportedTokens,120);}finally{second.db.close();}
+ }finally{store.db.close();}
+});
+test('partial interrupted usage counts once as a lower bound without a 24-hour unknown-usage hold',()=>{
+ const store=fixture();try{
+  checkUsageBudget(store,{at});updateUsageBudget(store,{enabled:true,capTokens:10000,maxRuns:80});const incomplete=store.add('aiRuns',{jobId:'interrupted',ownerId:'founder',agentId:'sales',title:'Interrupted usage run',status:'interrupted',startedAt:new Date(at).toISOString(),tokens:normalizeTokens(null)});
+  recordInterruptedUsageObservation(store,{runId:incomplete.id,observedTotalTokens:6000,observedAt:new Date(at).toISOString(),responseCount:2,terminalState:'killed_no_final'});
+  let snapshot=recordUsageBudget(store,{at:at+1});assert.equal(snapshot.allowed,true);assert.equal(snapshot.unknownRuns,1);assert.equal(snapshot.completeReportedTokens,0);assert.equal(snapshot.partialRuns,1);assert.equal(snapshot.partialObservedTokens,6000);assert.equal(snapshot.reportedTokens,6000);assert.equal(snapshot.remainingTokens,4000);assert.equal(snapshot.remainingTokensIsUpperBound,true);assert.match(snapshot.mayOvershoot,/At least 6,000 tokens were observed across 1 incomplete run/);assert.match(snapshot.mayOvershoot,/upper bound/);
+  run(store,{startedAt:new Date(at).toISOString(),total:4000});snapshot=recordUsageBudget(store,{at:at+1});assert.equal(snapshot.reportedTokens,10000);assert.equal(snapshot.allowed,false);assert.match(snapshot.reason,/token budget/);
  }finally{store.db.close();}
 });
 test('a running job does not present missing usage until its provider result is known',()=>{

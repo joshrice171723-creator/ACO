@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {openStore} from '../server/store.js';
-import {normalizeTokens,beginUsageRun,finishUsageRun,usageReport} from '../server/usage.js';
+import {normalizeTokens,beginUsageRun,finishUsageRun,recordInterruptedUsageObservation,usageReport} from '../server/usage.js';
 import {normalizeQuota,createQuotaReader} from '../server/quota.js';
 const root=()=>mkdtempSync(join(tmpdir(),'astra-usage-'));
 test('usage distinguishes absent counters from zero and avoids adding cached subsets twice',()=>{
@@ -26,6 +26,22 @@ test('usage retains retry attempts and enforces employee, period and agent bound
  assert.equal(usageReport(s,{id:'a',role:'sales'},{days:'1',at:Date.parse('2030-01-01')}).summary.runs,0);
  assert.equal(usageReport(s,{id:'a',role:'sales'},{days:'7',at:Date.parse('2030-01-01')}).summary.runs,0);
  assert.throws(()=>usageReport(s,{id:'a',role:'sales'},{days:'bad'}),{status:400});
+ }finally{s.db.close();}
+});
+test('interrupted transcript observations stay partial, idempotent and visible without changing run status',()=>{
+ const s=openStore(join(root(),'test.sqlite'));try{
+  const run=s.add('aiRuns',{jobId:'interrupted-job',ownerId:'a',agentId:'sales',title:'Interrupted synthetic run',status:'interrupted',startedAt:'2026-09-10T10:00:00Z',tokens:normalizeTokens(null)});
+  const input={runId:run.id,observedTotalTokens:993068,observedAt:'2026-09-10T10:05:00Z',responseCount:21,terminalState:'killed_no_final'};
+  assert.equal(recordInterruptedUsageObservation(s,input).coverage,'partial_lower_bound');assert.deepEqual(recordInterruptedUsageObservation(s,input),s.get('aiRuns',run.id).usageObservation);
+  const saved=s.get('aiRuns',run.id);assert.equal(saved.status,'interrupted');assert.equal(saved.tokens.total,null);assert.equal(saved.usageObservation.tokens.total,993068);
+  const report=usageReport(s,{id:'a',role:'sales'},{days:'all'});assert.equal(report.summary.reported,0);assert.equal(report.summary.partialRuns,1);assert.equal(report.summary.partialObservedTokens,993068);assert.equal(report.runs[0].observedTokens.total,993068);
+  assert.throws(()=>recordInterruptedUsageObservation(s,{...input,observedTotalTokens:993069}),/conflicts/);assert.throws(()=>recordInterruptedUsageObservation(s,{...input,runId:'missing'}),/Only an incomplete/);
+ }finally{s.db.close();}
+});
+test('an incomplete run without an observation is not counted as partial usage',()=>{
+ const s=openStore(join(root(),'test.sqlite'));try{
+  s.add('aiRuns',{jobId:'unknown-job',ownerId:'a',agentId:'sales',title:'Unknown synthetic run',status:'interrupted',startedAt:'2026-09-10T10:00:00Z',tokens:normalizeTokens(null)});
+  const report=usageReport(s,{id:'a',role:'sales'},{days:'all'});assert.equal(report.summary.partialRuns,0);assert.equal(report.summary.partialObservedTokens,0);assert.equal(report.summary.tokens.total,null);
  }finally{s.db.close();}
 });
 test('quota only exposes sanitized OpenAI windows and preserves unknowns',()=>{

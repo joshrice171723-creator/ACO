@@ -8,11 +8,12 @@ import {compareImprovementChecks} from './improvement-benchmarks.js';
 import {requiredSourcePaths,recoveryForMissingSource} from './review-evidence.js';
 import {team} from './team.js';
 
-const stages={discover:'product',review:'ceo',build:'builder',test:'qa',accept:'ceo'};
+const stages={discover:'product',review:'ceo',build:'builder',amend:'ceo',test:'qa',accept:'ceo'};
 const instructions={
  discover:'Inspect the supplied Meta Clinic Company OS source and reported problem. The active founder mandate authorizes this source inspection and planning stage now; planApproved=false and isolatedCheckoutPrepared=false are expected until a plan passes review. They do not block discovery. Find one useful improvement. Return JSON: {"summary":"plain description","plan":"specific bounded implementation plan","acceptance":["observable test"],"files":["src/file.jsx"]}. If no change is justified by inspected evidence, return {"summary":"why no code change applies","noChange":true,"deliverable":"source-level inspection findings, ownership boundaries and how they address the requested acceptance criteria","evidence":["src/file.jsx:42 - exact inspected behavior supporting the finding"]}. Keep that deliverable within 24000 characters and provide at most 24 source references using file:line citations from inspected code. A noChange report is a proposal that still requires independent review against the task acceptance criteria; it does not claim implementation, approval or completion. Missing source is an inspection gap, not proof that required behavior is absent or inapplicable. Focus on Meta Clinic Company OS itself. Sales should be easy to read and help people make calls and sales. Do not invent customer activity or defects.',
  review:'Review the discovery plan against the problem and permitted source files. You may approve routine internal product improvements under the founder mandate. Reject changes to permissions, authentication, payments, deployment or other projects. Return JSON: {"approved":true,"summary":"reason"}. If an essential permitted source contract was not supplied, return {"approved":false,"blocked":true,"summary":"what is unavailable","requiredSourceFiles":["server/example.js"]}; the system may acquire only those read-only contracts and rerun this review once. Approval requires a concrete plan and testable acceptance criteria.',
- build:'Implement the approved plan using supplied source. This build stage follows independent plan approval under the active founder mandate; proposal wording in the original report does not require another approval. Use the server-supplied execution context for the approved scope. Prefer bounded exact text edits: {"summary":"what changed","edits":[{"path":"src/example.jsx","oldText":"unique existing text with context","newText":"replacement text"}]}. Each oldText must match exactly once; use empty oldText only to create a nonexistent approved file. Up to 64 edits across at most eight approved files. Alternatively return complete files: {"summary":"what changed","files":[{"path":"src/example.jsx","content":"complete file content"}]}. Choose one format. Preserve unrelated behavior. No shell commands, executable patch scripts, secrets, or changes to authorization, infrastructure or dependencies. The server executor applies edits in this case’s isolated checkout, runs fixed checks, and sends the actual diff to independent review. If required source or another concrete prerequisite is missing, return {"summary":"what was established","blocked":true,"blocker":"specific missing prerequisite and recovery step","requiredSourceFiles":["server/example.js"]}; do not return empty changes as a successful build.',
+ build:'Implement the approved plan using supplied source. This build stage follows independent plan approval under the active founder mandate; proposal wording in the original report does not require another approval. Use the server-supplied execution context for the approved scope. Prefer bounded exact text edits: {"summary":"what changed","edits":[{"path":"src/example.jsx","oldText":"unique existing text with context","newText":"replacement text"}]}. Each oldText must match exactly once; use empty oldText only to create a nonexistent approved file. Up to 64 edits across at most eight approved files. Alternatively return complete files: {"summary":"what changed","files":[{"path":"src/example.jsx","content":"complete file content"}]}. Choose one format. If one to eight additional editable files and observable acceptance criteria are necessary before any edits, request an independent scope review with {"summary":"why the approved scope is insufficient","scopeAmendment":{"plan":"bounded reason","files":["tests/example.test.js"],"acceptance":["observable check"]}}. Do not combine that request with code changes or a blocker. Preserve unrelated behavior. No shell commands, executable patch scripts, secrets, or changes to authorization, infrastructure or dependencies. The server executor applies edits in this case’s isolated checkout, runs fixed checks, and sends the actual diff to independent review. If required source or another concrete prerequisite is missing, return {"summary":"what was established","blocked":true,"blocker":"specific missing prerequisite and recovery step","requiredSourceFiles":["server/example.js"]}; do not return empty changes as a successful build.',
+ amend:'Review the builder’s requested scope amendment before any code is changed. Compare the current approved files and acceptance criteria with the exact added editable files, their reason, and their added acceptance criteria. Approve only a necessary, bounded addition inside the selected project; reject permissions, authentication, payments, deployment, other projects, or a broader redesign. The supplied source is read-only. Return JSON: {"approved":true,"summary":"reason"}. Your approval expands only the recorded files and acceptance criteria; it does not approve code or checks.',
  test:'Independently compare the actual diff and fixed test results with the approved acceptance criteria. Look for missing behavior and regressions. Return JSON: {"approved":true,"summary":"evidence and any limitations"}. Reject if automated checks failed or the diff does not meet the criteria. Never claim browser testing you did not perform.',
  accept:'Review the plan, actual diff, automated checks and Scout review. Return JSON: {"approved":true,"summary":"what was verified and any remaining limits"}. Only accept when checks passed and Scout approved the exact change. Acceptance saves a reviewed code commit; it does not claim deployment or customer success.'
 };
@@ -42,6 +43,16 @@ function queue(store,record,stage){
  if(store.list('improvements').some(c=>c.id!==record.id&&(c.projectId||'astra')===(record.projectId||'astra')&&improvementHoldsCapacity(store,c)))throw Error('Another code change is active for this project. The saved recovery will wait for capacity.');
  const job=createJob(store,actor,{agentId:stages[stage],title:record.title,prompt:instructions[stage]},{improvementId:record.id,improvementStage:stage});
  const result=store.put('improvements',{...record,status:stage,jobId:job.id});store.log(actor.id,'Company improvement: '+stage,record.id);return result;
+}
+function scopeAmendment(value,record){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('A scope amendment needs added files, acceptance criteria and a specific plan.');
+ const plan=text(value.plan,4000),files=Array.isArray(value.files)?[...new Set(value.files)]:[],acceptance=Array.isArray(value.acceptance)?value.acceptance.map(item=>text(item,1000)).filter(Boolean):[];
+ if(!plan||!files.length||files.length>8||files.some(path=>!editable(path,record.projectId))||files.some(path=>record.plan?.files?.includes(path))||record.plan.files.length+files.length>8||!acceptance.length||acceptance.length>8||acceptance.length!==value.acceptance.length)throw Error('A scope amendment must add one to eight new editable files and one to eight observable acceptance criteria within the existing code boundary.');
+ return {plan,files,acceptance};
+}
+function clearBuildEvidence(record){
+ const {diff,diffHash,changedFiles,checks,benchmark,testReview,approvedAt,commit,mergedAt,checksStartedAt,...current}=record;
+ return current;
 }
 export function createImprovement(store,user,input){
  const projectId=projectInfo(input.projectId||'astra').id;
@@ -130,15 +141,17 @@ export async function improvementContext(store,root,job){
  if(job.improvementStage==='build'&&record.testReview)data.review=record.testReview;
  if(job.improvementStage==='accept')data.independentReview=independentReviewEvidence(store,record);
  if(record.programId){const dependencies=programDependencyContext(store,record);data.dependencies=dependencies.items;data.dependencyCoverage=dependencies.coverage;}
+ const amendment=(job.improvementStage==='amend'||job.improvementStage==='build'&&record.scopeAmendment?.status==='approved')?record.scopeAmendment:null;
  data.execution={stage:job.improvementStage,founderMandateValidated:true,planApproved:['build','test','accept'].includes(job.improvementStage),isolatedCheckoutPrepared:Boolean(record.workspace),approvedFiles:['build','test','accept'].includes(job.improvementStage)?record.plan?.files||[]:[],scope:'Only the selected project and approved files. Build output still requires server checks and independent review before acceptance.'};
- if(['discover','review','build'].includes(job.improvementStage)||record.recovery?.requiredSourceFiles?.length){
-  let requestedSource=requiredSourcePaths(job.improvementStage==='review'?record.plan?.files||[]:[],record.recovery?.requiredSourceFiles||[]);
+ if(amendment)data.scopeAmendment={status:amendment.status,current:{files:amendment.previousFiles||record.plan?.files||[],acceptance:amendment.previousAcceptance||record.plan?.acceptance||[]},proposed:{plan:amendment.plan,files:amendment.files,acceptance:amendment.acceptance},requestedBy:{agentId:amendment.requestedByAgentId,jobId:amendment.requestedByJobId,at:amendment.requestedAt},review:amendment.reviewedByAgentId?{agentId:amendment.reviewedByAgentId,jobId:amendment.reviewedByJobId,at:amendment.reviewedAt,summary:amendment.summary}:null};
+ if(['discover','review','build','amend'].includes(job.improvementStage)||record.recovery?.requiredSourceFiles?.length){
+  let requestedSource=requiredSourcePaths(job.improvementStage==='amend'?[...(record.plan?.files||[]),...(amendment?.files||[])]:job.improvementStage==='review'?record.plan?.files||[]:[],record.recovery?.requiredSourceFiles||[]);
   // A retry can request additional readable contracts, never extend the approved edit plan.
   if(job.improvementStage==='build'&&job.output){try{const previous=JSON.parse(job.output.replace(/^```(?:json)?\s*|\s*```$/g,''));if(previous.blocked===true)requestedSource=[...(Array.isArray(previous.requiredSourceFiles)?previous.requiredSourceFiles:[]),...(String(previous.blocker||'').match(/\b(?:src|server|tests|apps)\/[\w/.-]+\.(?:js|jsx|ts|tsx|css|rb)\b/g)||[])].filter(path=>typeof path==='string').slice(0,24);}catch{}}
   data.source=await engineeringContext(root,{...record,requestedSource});
   data.source.requestedSourceFiles=requestedSource;
-  if(job.improvementStage==='review'){
-   data.source={...data.source,files:data.source.files.map(file=>({...file,readOnly:true})),permittedFiles:[],coverage:data.source.coverage+' This plan-review source is read-only and grants no edit permission.'};
+  if(['review','amend'].includes(job.improvementStage)){
+   data.source={...data.source,files:data.source.files.map(file=>({...file,readOnly:true})),permittedFiles:[],coverage:data.source.coverage+' This review source is read-only and grants no edit permission.'};
   }
  }
   const instruction=instructions[job.improvementStage].replace('supplied Meta Clinic Company OS source','supplied project source').replace('Focus on Meta Clinic Company OS itself.','Focus only on the selected project. Meta Clinic is the main product; Meta Clinic Company OS is the internal company tool.').replace('internal product improvements','bounded product improvements').replace('or other projects','or projects outside the selected project');
@@ -184,6 +197,11 @@ export async function finishImprovement(store,root,job,output,signal){
    if(!record.baselineChecks){const baselineChecks=await verifyEngineeringBaseline(root,record,signal);current();record={...record,baselineChecks};store.put('improvements',record);if(baselineChecks.infrastructureFailure)return store.put('improvements',{...record,status:'needs_attention',resumeStage:'build',recovery:{kind:'check_infrastructure',ownerAgentId:'support',status:'needs_attention',phase:'before'},error:'The before-change checks could not finish. Retry checks before building. '+baselineChecks.summary});}
    return queue(store,record,'build');
   case 'build':{
+   if(result.scopeAmendment!==undefined){
+    if(result.edits!==undefined||result.files!==undefined||result.blocked===true)throw Error('Request a scope amendment without code changes or a blocker.');
+    const amendment=scopeAmendment(result.scopeAmendment,record);
+    return queue(store,{...record,scopeAmendment:{...amendment,previousFiles:[...record.plan.files],previousAcceptance:[...record.plan.acceptance],requestedByAgentId:job.agentId,requestedByJobId:job.id,requestedAt:now(),status:'pending'},error:null},'amend');
+   }
    if(result.blocked===true){const reason=typeof result.blocker==='string'?result.blocker.trim().slice(0,2000):'';if(!reason)throw Error('Forge reported a blocker without a recovery reason. Return the missing prerequisite and next step.');throw Error('Forge could not build: '+reason);}
    if(record.diffHash){const checks=await verifyEngineering(root,record,signal);current();return checked(checks);}
    if(Array.isArray(result.files)&&result.files.length===0)throw Error('Forge returned no changed files: '+(result.summary.trim().slice(0,2000)||'Return complete files or a specific blocker and recovery step.'));
@@ -193,6 +211,13 @@ export async function finishImprovement(store,root,job,output,signal){
    const change=await (result.edits!==undefined?applyEngineeringEdits:applyEngineering)(root,record,changes,signal);current();
    record={...record,...change};store.put('improvements',record);
    const checks=await verifyEngineering(root,record,signal);current();return checked(checks);
+  }
+  case 'amend':{
+   const amendment=record.scopeAmendment;
+   if(job.agentId!=='ceo'||!amendment||amendment.status!=='pending'||amendment.requestedByAgentId===job.agentId)throw Error('The scope amendment is no longer eligible for independent review.');
+   if(result.approved!==true)return store.put('improvements',{...record,status:'needs_attention',scopeAmendment:{...amendment,status:'rejected',reviewedByAgentId:job.agentId,reviewedByJobId:job.id,reviewedAt:now(),summary:result.summary},error:'The scope amendment was not approved. The original approved boundary is preserved.'});
+   const plan={...record.plan,files:[...record.plan.files,...amendment.files],acceptance:[...record.plan.acceptance,...amendment.acceptance]};
+   return queue(store,{...clearBuildEvidence(record),plan,scopeAmendment:{...amendment,status:'approved',reviewedByAgentId:job.agentId,reviewedByJobId:job.id,reviewedAt:now(),summary:result.summary},error:null},'build');
   }
   case 'test':
    if(result.approved!==true||!record.checks?.passed){

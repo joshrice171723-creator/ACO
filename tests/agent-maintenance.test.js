@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {team} from '../server/team.js';
-import {agentInstructions,agentToolPolicy,agentWorkspaceFiles,salesWebSearch,inspectTeam,repairAgent,createMaintenance} from '../server/agent-maintenance.js';
+import {agentInstructions,agentToolPolicy,agentWorkspaceFiles,openclawPluginPolicy,salesWebSearch,inspectTeam,repairAgent,createMaintenance} from '../server/agent-maintenance.js';
 import {provisionAdvisoryRuntime} from '../server/advisory-runtime.js';
 import {openStore} from '../server/store.js';
 import {createSupport} from '../server/support.js';
@@ -17,8 +17,9 @@ function fixture(t){
 }
 test('Nova alone receives broad public search without shell, files, messaging or guessed-email authority',t=>{
  const {root}=fixture(t),config=JSON.parse(readFileSync(join(root,'.runtime/openclaw/openclaw.json'))),sales=config.agents.entries.sales,ceo=config.agents.entries.ceo;
- assert.deepEqual(sales.tools.allow,['session_status','web_fetch','web_search']);assert.equal(sales.tools.deny.includes('web_search'),false);assert.ok(['group:runtime','group:fs','group:messaging'].every(tool=>sales.tools.deny.includes(tool)));
- assert.equal(ceo.tools.allow.includes('web_search'),false);assert.equal(ceo.tools.deny.includes('web_search'),true);assert.match(agentInstructions(team.find(a=>a.id==='sales')),/never generate, infer or guess an email pattern/);
+ assert.deepEqual(sales.tools.allow,['session_status','web_fetch','web_search','browser']);assert.equal(sales.tools.deny.includes('web_search'),false);assert.ok(['group:runtime','group:fs','group:messaging','group:nodes'].every(tool=>sales.tools.deny.includes(tool)));
+ assert.deepEqual(openclawPluginPolicy(),{allow:['openai','duckduckgo','browser'],entries:{openai:{enabled:true},duckduckgo:{enabled:true},browser:{enabled:true}}});
+ assert.equal(ceo.tools.allow.includes('web_search'),false);assert.equal(ceo.tools.allow.includes('browser'),false);assert.equal(ceo.tools.deny.includes('web_search'),true);assert.match(agentInstructions(team.find(a=>a.id==='sales')),/never generate, infer or guess an email pattern/);
  assert.deepEqual(salesWebSearch,{enabled:true,provider:'duckduckgo',maxResults:10,timeoutSeconds:30,cacheTtlMinutes:15});
  assert.match(agentWorkspaceFiles(team.find(a=>a.id==='sales'))['SOUL.md'],/Never claim access or actions that the recorded tools do not prove/);assert.equal(Object.hasOwn(agentWorkspaceFiles(team[0]),'BOOTSTRAP.md'),false);
 });

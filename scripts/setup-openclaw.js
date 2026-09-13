@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {team} from '../server/team.js';
 import {allowedModels,allowedModelsFor,allModels,defaultModel} from '../server/models.js';
 import {provisionAdvisoryRuntime} from '../server/advisory-runtime.js';
-import {agentInstructions,agentToolPolicy,agentWorkspaceFiles,salesWebSearch} from '../server/agent-maintenance.js';
+import {agentInstructions,agentToolPolicy,agentWorkspaceFiles,openclawPluginPolicy,salesWebSearch} from '../server/agent-maintenance.js';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const state=resolve(root,'.runtime/openclaw');
 mkdirSync(state,{recursive:true});
@@ -21,7 +21,7 @@ for(const a of team){
  for(const [name,content] of Object.entries(agentWorkspaceFiles(a)))writeFileSync(resolve(workspace,name),content);
  rmSync(resolve(workspace,'BOOTSTRAP.md'),{force:true});
 }
-const config={gateway:{port:18879,mode:'local',bind:'loopback',auth:{mode:'token',token:secrets.gateway},http:{endpoints:{chatCompletions:{enabled:true}}}},agents:{ownership:'explicit',defaults:{model:{primary:'openai/gpt-5.6-terra',fallbacks:[]},utilityModel:'openai/gpt-5.6-luna',modelPolicy:{allow:[...allowedModels]},models:Object.fromEntries(allModels.map(m=>[m,{agentRuntime:{id:'openclaw'}}])),heartbeat:{every:'0m'},maxConcurrent:2},entries},cron:{enabled:false},tools:{allow:['session_status','web_fetch','web_search'],web:{search:salesWebSearch},elevated:{enabled:false}},plugins:{allow:['openai'],entries:{openai:{enabled:true}}}};
+const config={gateway:{port:18879,mode:'local',bind:'loopback',auth:{mode:'token',token:secrets.gateway},http:{endpoints:{chatCompletions:{enabled:true}}}},agents:{ownership:'explicit',defaults:{model:{primary:'openai/gpt-5.6-terra',fallbacks:[]},utilityModel:'openai/gpt-5.6-luna',modelPolicy:{allow:[...allowedModels]},models:Object.fromEntries(allModels.map(m=>[m,{agentRuntime:{id:'openclaw'}}])),heartbeat:{every:'0m'},maxConcurrent:2},entries},cron:{enabled:false},tools:{allow:['session_status','web_fetch','web_search','browser'],web:{search:salesWebSearch},elevated:{enabled:false}},browser:{enabled:true,defaultProfile:'openclaw',evaluateEnabled:false},plugins:openclawPluginPolicy()};
 config.plugins.slots={memory:'none'};
 config.agents.defaults.systemAgent={agentId:'ceo'};
 config.logging={file:resolve(root,'.runtime/gateway-events.log'),level:'info'};

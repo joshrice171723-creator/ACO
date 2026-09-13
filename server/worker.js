@@ -59,9 +59,13 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
   if(store.setting(`paused:${agent.id}`,false))return;
   // This is a separate, self-clearing hold. It never overwrites a founder or provider pause.
   if(!checkUsageBudget(store).allowed)return;
-  busy=true;controller=new AbortController();let timeout=setTimeout(()=>controller.abort(),300000);
+  busy=true;controller=new AbortController();let timeoutError=null;
+  // Research and High thinking can include several tool rounds. Five minutes
+  // was cancelling useful work before the provider could return its answer.
+  const modelTimeLimitMs=30*60*1000;
+  let timeout=setTimeout(()=>{timeoutError='The 30-minute work window ended before a final answer arrived. The attempt is saved; review it before continuing.';controller.abort();},modelTimeLimitMs);
   const usageRun=beginUsageRun(store,job);let observedUsage=null,observedModel=null,providerRequested=false;
-  let active=store.put('jobs',{...job,status:'running',startedAt:usageRun.startedAt,finishedAt:null,usage:null,error:null});
+  let active=store.put('jobs',{...job,status:'running',startedAt:usageRun.startedAt,finishedAt:null,usage:null,error:null,modelTimeLimitMs});
   try{
    assertSubscriptionOnly(root,gatewayUrl);
    const advisory=isAtlasHandoffJob(store,job),executionAgentId=advisory?assertAtlasAdvisoryRuntime(root):agent.id;
@@ -101,7 +105,7 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    const result=await r.json();observedUsage=result.usage;observedModel=result.model;let output=result.choices?.[0]?.message?.content;if(typeof output!=='string'||!output.trim())throw Error('The agent returned no final text.');
    // Repository checks have their own bounded execution phase after the model responds.
    // A slow provider must not consume the time reserved for fixed local checks.
-   clearTimeout(timeout);timeout=setTimeout(()=>controller?.abort(),600000);
+   clearTimeout(timeout);timeout=setTimeout(()=>{timeoutError='The post-response checks exceeded their 10-minute work window. Review the saved result before retrying checks.';controller?.abort();},600000);
    const latest=store.get('jobs',job.id);if(latest.status==='cancelled')return;
    if(advisory&&!isAtlasHandoffJob(store,latest))throw Error('CEO advisory requester authorization changed.');
    if(advisory)output=recordEmployeeImprovement(store,latest,output);
@@ -118,7 +122,7 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    finishProgram(store,job,output);
    active=store.put('jobs',{...active,status:'completed',output,contextSources:memory.sources,productSources:product.sources,projectSource:project?{id:project.project.id,base:project.base,files:project.files.map(f=>f.path)}:null,finishedAt:now(),usage:result.usage||null});
    if(!advisory)saveRun(resolve(root,'Company Vault'),active);store.log(actor.id,`${agent.name} completed work`,job.id);
-  }catch(e){const latest=store.get('jobs',job.id);if(latest.status!=='cancelled')store.put('jobs',{...active,status:'blocked',error:e.name==='AbortError'?'Run stopped or timed out. Review before retrying.':e.message,finishedAt:now()});}
+  }catch(e){const latest=store.get('jobs',job.id);if(latest.status!=='cancelled')store.put('jobs',{...active,status:'blocked',error:e.name==='AbortError'?(timeoutError||'Run stopped. Review before retrying.'):e.message,finishedAt:now()});}
   finally{try{finishUsageRun(store,usageRun,{status:store.get('jobs',job.id)?.status||'interrupted',usage:providerRequested?observedUsage:{total_tokens:0},model:observedModel});recordUsageBudget(store);}finally{clearTimeout(timeout);controller=null;busy=false;}}
  }
  timer=setInterval(tick,2000);timer.unref();
