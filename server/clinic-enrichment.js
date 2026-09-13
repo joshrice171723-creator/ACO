@@ -2,7 +2,7 @@ import {isIP} from 'node:net';
 import {lookup as resolveHost} from 'node:dns/promises';
 
 const SEARCH_URL='https://html.duckduckgo.com/html/';
-const BLOCKED_HOSTS=['npiregistry.cms.hhs.gov','npi-lookup.org','healthgrades.com','vitals.com','doximity.com','linkedin.com','facebook.com','instagram.com','yelp.com','mapquest.com','yellowpages.com','zoominfo.com','rocketreach.co'];
+const THIRD_PARTY_HOSTS=['npiregistry.cms.hhs.gov','npi-lookup.org','npino.com','medicarelist.com','healthgrades.com','vitals.com','doximity.com','linkedin.com','facebook.com','instagram.com','yelp.com','mapquest.com','yellowpages.com','zoominfo.com','rocketreach.co'];
 const ROLE_INBOXES=new Set(['admin','appointments','business','care','clinic','contact','director','frontdesk','hello','info','manager','marketing','office','outreach','sales','support']);
 const PAGE_WORDS=/(?:about|contact|leadership|management|our-team|providers|staff|careers|privacy|press|news)/i;
 const CORPORATE_WORDS=new Set(['a','an','and','at','clinic','clinics','company','complete','corporation','health','healthcare','inc','incorporated','llc','llp','medical','of','the']);
@@ -19,7 +19,7 @@ const publicUrl=(value,base)=>{
   url.hash='';return url;
  }catch{return null;}
 };
-const excludedHost=host=>BLOCKED_HOSTS.some(blocked=>hostMatches(host,blocked));
+const thirdPartyHost=host=>THIRD_PARTY_HOSTS.some(source=>hostMatches(host,source));
 const privateAddress=value=>{
  const address=String(value||'').toLowerCase();if(isIP(address)===4){const [a,b]=address.split('.').map(Number);return a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===198&&[18,19].includes(b));}
  if(isIP(address)===6)return address==='::'||address==='::1'||address.startsWith('fc')||address.startsWith('fd')||/^fe[89ab]/.test(address)||address.startsWith('::ffff:')&&privateAddress(address.slice(7));
@@ -58,9 +58,9 @@ const searchLinks=html=>{
   const attrs=match[1],className=attrs.match(/\bclass\s*=\s*["']([^"']+)["']/i)?.[1],href=attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];if(!className?.split(/\s+/).includes('result__a')||!href)continue;
   let url=publicUrl(href,SEARCH_URL);if(!url)continue;
   if(hostMatches(url.hostname,'duckduckgo.com')&&url.searchParams.get('uddg'))url=publicUrl(url.searchParams.get('uddg'));
-  if(url&&!excludedHost(url.hostname)&&!links.some(existing=>existing.origin===url.origin))links.push(url);
+  if(url&&!links.some(existing=>existing.href===url.href))links.push(url);
  }
- return links.slice(0,4);
+ return links.slice(0,8);
 };
 async function fetchText(url,{signal,fetcher,resolver}){
  let current=publicUrl(url);if(!current)throw Error('Unsafe public URL.');
@@ -78,33 +78,46 @@ async function fetchText(url,{signal,fetcher,resolver}){
  throw Error('Too many public-page redirects.');
 }
 const contactRoute=clinic=>clinic.email?clinic.emailStatus:clinic.contactFormUrl?'official_contact_form':clinic.contactPhone?'authorized_official_phone':clinic.phone?'clinic_phone':'none';
+async function searchPublicWeb(queryText,options){const query=new URL(SEARCH_URL);query.search=new URLSearchParams({q:queryText});return searchLinks((await fetchText(query,options)).html);}
+const pageIdentifiesClinic=(clinic,pageText)=>nameMatches(clinic,pageText)||(!!clinic.contactName&&normalized(pageText).includes(normalized(clinic.contactName))&&(addressMatches(clinic.address,pageText)||phoneMatches(clinic,pageText)));
+async function findThirdPartyEmail(clinic,seedLinks,options){
+ const location=String(clinic.address||'').split(',').slice(-3,-1).join(' '),query=[clinic.contactName&&`"${clinic.contactName}"`,`"${clinic.name}"`,location,'email'].filter(Boolean).join(' ');let searched=[];
+ try{searched=await searchPublicWeb(query,options);}catch(error){if(error?.name==='AbortError'||options.signal?.aborted)throw error;}
+ const links=[...seedLinks,...searched].filter((url,index,all)=>all.findIndex(other=>other.href===url.href)===index).slice(0,6);
+ for(const link of links){
+  try{
+   const page=await fetchText(link,options),plain=textOf(page.html);if(!pageIdentifiesClinic(clinic,plain))continue;
+   const emails=extractEmails(page.html).filter(email=>{const domain=email.split('@')[1],host=page.url.hostname.replace(/^www\./,'');return domain!==host&&!host.endsWith('.'+domain)&&!domain.endsWith('.'+host);});
+   if(emails.length)return {email:emails.find(email=>emailKind(email,clinic.contactName)==='published_named')||emails[0],url:page.url.href};
+  }catch(error){if(error?.name==='AbortError'||options.signal?.aborted)throw error;}
+ }
+ return null;
+}
 
 export async function enrichClinicContact(clinic,{signal,fetcher=fetch,resolver=resolveHost}={}){
  const base={...clinic,website:clinic.website||'',email:clinic.email||'',websiteStatus:clinic.website?'verified':'not_found',emailStatus:clinic.emailStatus||'not_found',contactFormUrl:clinic.contactFormUrl||'',contactRoute:'none',enrichmentStatus:'completed'};
  try{
-  const addressParts=String(clinic.address||'').split(',').map(part=>part.trim()).filter(Boolean),cityState=addressParts.length>=3?addressParts.slice(-3,-1).join(' '):clinic.address,query=new URL(SEARCH_URL);
-  query.search=new URLSearchParams({q:`"${clinic.name}" ${cityState} ${clinic.phone||''}`.trim()});
-  const search=await fetchText(query,{signal,fetcher,resolver}),candidates=searchLinks(search.html);let verified=null;
-  for(const candidate of candidates.slice(0,3)){
+  const options={signal,fetcher,resolver},addressParts=String(clinic.address||'').split(',').map(part=>part.trim()).filter(Boolean),cityState=addressParts.length>=3?addressParts.slice(-3,-1).join(' '):clinic.address,candidates=await searchPublicWeb(`"${clinic.name}" ${cityState} ${clinic.phone||''}`.trim(),options);let verified=null;
+  for(const candidate of candidates.filter(url=>!thirdPartyHost(url.hostname)).slice(0,3)){
    try{
     const page=await fetchText(candidate,{signal,fetcher,resolver}),pages=[page];let plain=textOf(page.html),name=nameMatches(clinic,plain),address=addressMatches(clinic.address,plain),phone=phoneMatches(clinic,plain);
     if(name&&!address&&!phone){const corroborating=extractLinks(page.html,page.url).find(url=>url.origin===page.url.origin&&/(?:about|contact|location)/i.test(url.pathname));if(corroborating)try{pages.push(await fetchText(corroborating,{signal,fetcher,resolver}));plain=pages.map(item=>textOf(item.html)).join(' ');address=addressMatches(clinic.address,plain);phone=phoneMatches(clinic,plain);}catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}}
     if((name&&(address||phone))||(address&&phone)){verified={...page,pages};break;}
    }catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}
   }
-  if(!verified)return {...base,contactRoute:contactRoute(base),enrichmentStatus:candidates.length?'no_verified_website':'no_website_candidates'};
-  const origin=verified.url.origin,pages=verified.pages||[verified],links=extractLinks(verified.html,verified.url).filter((url,index,all)=>url.origin===origin&&PAGE_WORDS.test(url.pathname)&&all.findIndex(other=>other.href===url.href)===index).sort((a,b)=>pagePriority(a)-pagePriority(b)).slice(0,2);
-  for(const link of links){if(pages.length>=3||pages.some(page=>page.url.href===link.href))continue;try{pages.push(await fetchText(link,{signal,fetcher,resolver}));}catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}}
+  const origin=verified?.url.origin,pages=verified?.pages||[],links=verified?extractLinks(verified.html,verified.url).filter((url,index,all)=>url.origin===origin&&PAGE_WORDS.test(url.pathname)&&all.findIndex(other=>other.href===url.href)===index).sort((a,b)=>pagePriority(a)-pagePriority(b)).slice(0,2):[];
+  for(const link of links){if(pages.length>=3||pages.some(page=>page.url.href===link.href))continue;try{pages.push(await fetchText(link,options));}catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}}
   const published=[];let contactFormUrl='';
   for(const page of pages){
    for(const email of extractEmails(page.html))if(!published.some(item=>item.email===email))published.push({email,url:page.url.href});
    if(!contactFormUrl&&/(?:contact|appointment|request)/i.test(page.url.pathname)&&/<form\b/i.test(page.html))contactFormUrl=page.url.href;
   }
-  const sameDomain=published.filter(item=>{const domain=item.email.split('@')[1];return domain===verified.url.hostname||verified.url.hostname.endsWith('.'+domain)||domain.endsWith('.'+verified.url.hostname.replace(/^www\./,''));});
+  const sameDomain=verified?published.filter(item=>{const domain=item.email.split('@')[1];return domain===verified.url.hostname||verified.url.hostname.endsWith('.'+domain)||domain.endsWith('.'+verified.url.hostname.replace(/^www\./,''));}):[];
   const pool=sameDomain.length?sameDomain:published,rank={published_named:0,published_clinic:1,published_business:2};
   const emails=pool.map(item=>({...item,status:emailKind(item.email,clinic.contactName)})).sort((a,b)=>rank[a.status]-rank[b.status]);const best=emails[0];
-  const sources=[...(clinic.sources||[])];for(const page of pages){if((best&&page.url.href===best.url)||page===verified||page.url.href===contactFormUrl){if(!sources.some(source=>source.url===page.url.href))sources.push({url:page.url.href,label:page===verified?'Verified clinic website':best&&page.url.href===best.url?'Published business email':'Clinic contact page'});}}
-  const result={...base,website:origin+'/',websiteStatus:'verified',email:best?.email||'',emailStatus:best?.status||'not_found',contactFormUrl,contactRoute:'none',sources:sources.slice(0,10),enrichmentStatus:'completed'};
+  const thirdParty=best?null:await findThirdPartyEmail(clinic,candidates.filter(url=>thirdPartyHost(url.hostname)),options),sources=[...(clinic.sources||[])];for(const page of pages){if((best&&page.url.href===best.url)||page===verified||page.url.href===contactFormUrl){if(!sources.some(source=>source.url===page.url.href))sources.push({url:page.url.href,label:page===verified?'Verified clinic website':best&&page.url.href===best.url?'Published business email':'Clinic contact page'});}}
+  if(thirdParty&&!sources.some(source=>source.url===thirdParty.url))sources.push({url:thirdParty.url,label:'Third-party page publishing this email'});
+  const result={...base,website:verified?origin+'/':'',websiteStatus:verified?'verified':'not_found',email:best?.email||thirdParty?.email||'',emailStatus:best?.status||thirdParty&&'third_party_published'||'not_found',contactFormUrl,contactRoute:'none',sources:sources.slice(0,10),enrichmentStatus:verified?'completed':candidates.length?'no_verified_website':'no_website_candidates'};
   result.contactRoute=contactRoute(result);return result;
  }catch(error){
   if(error?.name==='AbortError'||signal?.aborted)throw error;

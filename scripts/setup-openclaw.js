@@ -1,11 +1,11 @@
-import {mkdirSync,existsSync,writeFileSync,readFileSync} from 'node:fs';
+import {mkdirSync,existsSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {team} from '../server/team.js';
 import {allowedModels,allowedModelsFor,allModels,defaultModel} from '../server/models.js';
 import {provisionAdvisoryRuntime} from '../server/advisory-runtime.js';
-import {agentInstructions} from '../server/agent-maintenance.js';
+import {agentInstructions,agentToolPolicy,agentWorkspaceFiles,salesWebSearch} from '../server/agent-maintenance.js';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const state=resolve(root,'.runtime/openclaw');
 mkdirSync(state,{recursive:true});
@@ -16,10 +16,12 @@ const entries={};
 for(const a of team){
  const workspace=resolve(root,'.runtime/workspaces',a.id);mkdirSync(workspace,{recursive:true});
  const agentDir=resolve(state,'agents',a.id,'agent');mkdirSync(agentDir,{recursive:true});
- entries[a.id]={name:a.name,workspace,agentDir,model:{primary:defaultModel(a.id),fallbacks:[]},utilityModel:'openai/gpt-5.6-luna',modelPolicy:{allow:[...allowedModelsFor(a.id)]},skills:[],identity:{name:a.name,theme:a.title},tools:{allow:a.id==='support'?['session_status']:['session_status','web_fetch'],deny:['group:runtime','group:fs','group:messaging','group:automation','group:nodes','group:ui','group:media','group:plugins','web_search','x_search']}};
+ entries[a.id]={name:a.name,workspace,agentDir,model:{primary:defaultModel(a.id),fallbacks:[]},utilityModel:'openai/gpt-5.6-luna',modelPolicy:{allow:[...allowedModelsFor(a.id)]},skills:[],identity:{name:a.name,theme:a.title},tools:agentToolPolicy(a)};
  writeFileSync(resolve(workspace,'AGENTS.md'),agentInstructions(a));
+ for(const [name,content] of Object.entries(agentWorkspaceFiles(a)))writeFileSync(resolve(workspace,name),content);
+ rmSync(resolve(workspace,'BOOTSTRAP.md'),{force:true});
 }
-const config={gateway:{port:18879,mode:'local',bind:'loopback',auth:{mode:'token',token:secrets.gateway},http:{endpoints:{chatCompletions:{enabled:true}}}},agents:{ownership:'explicit',defaults:{model:{primary:'openai/gpt-5.6-terra',fallbacks:[]},utilityModel:'openai/gpt-5.6-luna',modelPolicy:{allow:[...allowedModels]},models:Object.fromEntries(allModels.map(m=>[m,{agentRuntime:{id:'openclaw'}}])),heartbeat:{every:'0m'},maxConcurrent:2},entries},cron:{enabled:false},tools:{allow:['session_status','web_fetch'],web:{search:{enabled:false}},elevated:{enabled:false}},plugins:{allow:['openai'],entries:{openai:{enabled:true}}}};
+const config={gateway:{port:18879,mode:'local',bind:'loopback',auth:{mode:'token',token:secrets.gateway},http:{endpoints:{chatCompletions:{enabled:true}}}},agents:{ownership:'explicit',defaults:{model:{primary:'openai/gpt-5.6-terra',fallbacks:[]},utilityModel:'openai/gpt-5.6-luna',modelPolicy:{allow:[...allowedModels]},models:Object.fromEntries(allModels.map(m=>[m,{agentRuntime:{id:'openclaw'}}])),heartbeat:{every:'0m'},maxConcurrent:2},entries},cron:{enabled:false},tools:{allow:['session_status','web_fetch','web_search'],web:{search:salesWebSearch},elevated:{enabled:false}},plugins:{allow:['openai'],entries:{openai:{enabled:true}}}};
 config.plugins.slots={memory:'none'};
 config.agents.defaults.systemAgent={agentId:'ceo'};
 config.logging={file:resolve(root,'.runtime/gateway-events.log'),level:'info'};

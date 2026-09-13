@@ -36,6 +36,18 @@ test('unmatched search results are rejected and retain the authorized-official p
  assert.equal(result.contactRoute,'authorized_official_phone');
 });
 
+test('an exact email published on a matching public LinkedIn page is accepted as third-party evidence',async()=>{
+ const fetcher=async url=>String(url).startsWith('https://html.duckduckgo.com/html/')?response('<a class="result__a" href="https://www.linkedin.com/in/avery-leader">Profile</a>'):response('<h1>Avery Leader</h1><p>Chief Executive Officer at Synthetic Care Partners LLC in Sample City</p><p>avery.leader@syntheticclinic.example</p>');
+ const result=await enrichClinicContact(clinic,{fetcher,resolver});
+ assert.equal(result.website,'');assert.equal(result.email,'avery.leader@syntheticclinic.example');assert.equal(result.emailStatus,'third_party_published');assert.equal(result.contactRoute,'third_party_published');assert.ok(result.sources.some(source=>source.url.includes('linkedin.com')&&source.label.includes('Third-party')));
+});
+
+test('a directory website own support email is never mistaken for the clinic email',async()=>{
+ const fetcher=async url=>String(url).startsWith('https://html.duckduckgo.com/html/')?response('<a class="result__a" href="https://npino.com/synthetic-care">Directory</a>'):response('<h1>Synthetic Care Partners LLC</h1><p>100 Example Street, Sample City, IL 60601</p><p>Questions about this directory? info@npino.com</p>');
+ const result=await enrichClinicContact(clinic,{fetcher,resolver});
+ assert.equal(result.website,'');assert.equal(result.email,'');assert.equal(result.emailStatus,'not_found');assert.equal(result.contactRoute,'authorized_official_phone');
+});
+
 test('contact enrichment propagates cancellation instead of importing partial evidence',async()=>{
  const controller=new AbortController(),fetcher=async()=>{controller.abort();throw new DOMException('Stopped','AbortError');};
  await assert.rejects(()=>enrichClinicContact(clinic,{fetcher,resolver,signal:controller.signal}),error=>error.name==='AbortError');

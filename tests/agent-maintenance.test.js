@@ -4,17 +4,24 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {team} from '../server/team.js';
-import {agentInstructions,inspectTeam,repairAgent,createMaintenance} from '../server/agent-maintenance.js';
+import {agentInstructions,agentToolPolicy,agentWorkspaceFiles,salesWebSearch,inspectTeam,repairAgent,createMaintenance} from '../server/agent-maintenance.js';
 import {provisionAdvisoryRuntime} from '../server/advisory-runtime.js';
 import {openStore} from '../server/store.js';
 import {createSupport} from '../server/support.js';
 function fixture(t){
  const root=mkdtempSync(join(tmpdir(),'astra-maintenance-'));const store=openStore(join(root,'synthetic.sqlite'));t.after(()=>{store.db.close();rmSync(root,{recursive:true,force:true});});
  mkdirSync(join(root,'.runtime/openclaw'),{recursive:true});const entries={};
- for(const a of team){const workspace=join(root,'.runtime/workspaces',a.id);mkdirSync(workspace,{recursive:true});writeFileSync(join(workspace,'AGENTS.md'),agentInstructions(a));entries[a.id]={workspace,skills:[],tools:{allow:a.id==='support'?['session_status']:['session_status','web_fetch'],deny:['group:runtime','group:fs','group:messaging','group:automation','group:nodes','group:ui','group:media','group:plugins','web_search','x_search']}};}
+ for(const a of team){const workspace=join(root,'.runtime/workspaces',a.id);mkdirSync(join(root,'.runtime/workspaces',a.id),{recursive:true});writeFileSync(join(workspace,'AGENTS.md'),agentInstructions(a));entries[a.id]={workspace,skills:[],tools:agentToolPolicy(a)};}
  writeFileSync(join(root,'.runtime/openclaw/openclaw.json'),JSON.stringify({agents:{entries}}));provisionAdvisoryRuntime(root);store.set('support:autonomous',true);
  return {root,store,damage(id){rmSync(join(root,'.runtime/workspaces',id,'AGENTS.md'));}};
 }
+test('Nova alone receives broad public search without shell, files, messaging or guessed-email authority',t=>{
+ const {root}=fixture(t),config=JSON.parse(readFileSync(join(root,'.runtime/openclaw/openclaw.json'))),sales=config.agents.entries.sales,ceo=config.agents.entries.ceo;
+ assert.deepEqual(sales.tools.allow,['session_status','web_fetch','web_search']);assert.equal(sales.tools.deny.includes('web_search'),false);assert.ok(['group:runtime','group:fs','group:messaging'].every(tool=>sales.tools.deny.includes(tool)));
+ assert.equal(ceo.tools.allow.includes('web_search'),false);assert.equal(ceo.tools.deny.includes('web_search'),true);assert.match(agentInstructions(team.find(a=>a.id==='sales')),/never generate, infer or guess an email pattern/);
+ assert.deepEqual(salesWebSearch,{enabled:true,provider:'duckduckgo',maxResults:10,timeoutSeconds:30,cacheTtlMinutes:15});
+ assert.match(agentWorkspaceFiles(team.find(a=>a.id==='sales'))['SOUL.md'],/Never claim access or actions that the recorded tools do not prove/);assert.equal(Object.hasOwn(agentWorkspaceFiles(team[0]),'BOOTSTRAP.md'),false);
+});
 test('autonomous Patch finds and repairs every ordinary agent without a browser or assignment',t=>{
  const {root,store,damage}=fixture(t);for(const a of team)damage(a.id);
  const service=createMaintenance({root,store,checkPolicy:()=>{}});assert.equal(service.run().every(a=>a.status==='healthy'),true);
