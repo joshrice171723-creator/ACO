@@ -124,7 +124,7 @@ test('worker cancellation during gateway wait imports nothing and finalizes usag
 });
 test('worker quota pauses the queue with no fallback; ownership is rechecked before import',async t=>{
  const {root,store,users,request}=await fixture(t);const s=(await request('/searches','POST',search)).data;const worker=workerFixture(root,store);t.after(()=>worker.stop());let calls=0;
- let revoke=false;t.mock.method(globalThis,'fetch',async()=>{calls++;if(!revoke)return new Response('quota exceeded',{status:429});store.put('users',{...users.sales,role:'operations'});return new Response(JSON.stringify({choices:[{message:{content:output()}}]}));});await worker.tick();assert.equal(store.setting('paused'),true);assert.match(store.get('jobs',s.jobId).error,/no API billing fallback/);await worker.tick();assert.equal(calls,1);assert.equal(store.list('salesCandidates').length,0);
+ let revoke=false;t.mock.method(globalThis,'fetch',async()=>{calls++;if(!revoke)return new Response('quota exceeded',{status:429});store.put('users',{...users.sales,role:'operations'});return new Response(JSON.stringify({choices:[{message:{content:output()}}],usage:{prompt_tokens:12,completion_tokens:8,total_tokens:20}}));});await worker.tick();assert.equal(store.setting('paused'),true);assert.match(store.get('jobs',s.jobId).error,/no API billing fallback/);await worker.tick();assert.equal(calls,1);assert.equal(store.list('salesCandidates').length,0);
  store.set('paused',false);store.put('jobs',{...store.get('jobs',s.jobId),status:'queued'});
  revoke=true;await worker.tick();assert.equal(store.get('jobs',s.jobId).status,'blocked');assert.equal(store.get('jobs',s.jobId).output,output());assert.equal(store.list('salesCandidates').length,0);
 });

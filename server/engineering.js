@@ -4,6 +4,7 @@ import {readFileSync,writeFileSync,mkdirSync,existsSync,lstatSync,realpathSync,s
 import {resolve,dirname,sep,posix} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 import {projectInfo} from './projects.js';
+import {metaClinicProductContext} from './product-context.js';
 import {team} from './team.js';
 
 const execute=promisify(execFile);
@@ -21,7 +22,15 @@ function localDependencies(path,content,available){
  return paths;
 }
 const hash=value=>createHash('sha256').update(value).digest('hex');
-async function command(cwd,file,args,signal){const env={GIT_TERMINAL_PROMPT:'0'};for(const key of ['PATH','Path','SystemRoot','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','TEMP','TMP','USERPROFILE','HOME'])if(process.env[key])env[key]=process.env[key];const result=await execute(file,args,{cwd,signal,windowsHide:true,timeout:180000,maxBuffer:2*1024*1024,env});return result.stdout.trim();}
+async function command(cwd,file,args,signal,{timeout=180000}={}){const env={GIT_TERMINAL_PROMPT:'0'};for(const key of ['PATH','Path','SystemRoot','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','TEMP','TMP','USERPROFILE','HOME'])if(process.env[key])env[key]=process.env[key];const result=await execute(file,args,{cwd,signal,windowsHide:true,timeout,maxBuffer:2*1024*1024,env});return result.stdout.trim();}
+const checkOutput=(value,label)=>typeof value==='string'&&value.trim()?`${label}:\n${value.trim().slice(-12000)}`:'';
+export function checkFailure(error,prefix,{timeoutMs=180000}={}){const aborted=error?.name==='AbortError'||error?.code==='ABORT_ERR',toolUnavailable=!aborted&&['ENOENT','EACCES'].includes(error?.code),timedOut=!aborted&&!toolUnavailable&&(error?.killed===true||error?.signal==='SIGTERM'),exitCode=Number.isInteger(error?.code)?error.code:null,reason=aborted?'The workflow cancelled this check before it completed.':toolUnavailable?'The local fixed-check tool is unavailable.':timedOut?`The fixed check exceeded its ${Math.round(timeoutMs/60000)} minute limit.`:exitCode!==null?`The fixed check exited with code ${exitCode}.`:`The fixed check could not complete: ${String(error?.message||error)}`;const stdout=checkOutput(error?.stdout,'Standard output'),stderr=checkOutput(error?.stderr,'Standard error');return {passed:false,infrastructureFailure:aborted||timedOut||toolUnavailable,summary:[prefix,reason,stdout,stderr].filter(Boolean).join('\n\n'),diagnostics:{aborted,timedOut,toolUnavailable,exitCode,signal:error?.signal||null,stdout:typeof error?.stdout==='string'?error.stdout.slice(-12000):'',stderr:typeof error?.stderr==='string'?error.stderr.slice(-12000):''}};}
+async function fixedCheckIdentity(workspace,projectId,signal){
+ const base=await command(workspace,'git',['rev-parse','HEAD'],signal),paths=projectId==='meta-clinic'?['apps/web/package.json','apps/web/test','apps/web/src']:['package.json','tests'];
+ const files=(await command(workspace,'git',['ls-files','-z','--',...paths],signal)).split('\0').filter(Boolean).filter(path=>!path.startsWith('apps/web/src/')||/\.(test|spec)\.[cm]?[jt]sx?$/.test(path));
+ const definitions=files.sort().map(path=>{const target=engineeringTarget(workspace,path);return [path,existsSync(target)?hash(readFileSync(target)):null];});
+ return {revision:base,suite:`fixed-${projectId}-${hash(JSON.stringify(definitions))}`};
+}
 export async function sourceSnapshot(root,priority=[],projectId='astra',query=''){
  projectInfo(projectId);
  const base=await command(root,'git',['rev-parse','HEAD']);
@@ -40,7 +49,8 @@ export async function sourceSnapshot(root,priority=[],projectId='astra',query=''
  }
  const instructions=[];
  for(const path of tracked.filter(p=>(p==='AGENTS.md'||p.endsWith('/AGENTS.md'))&&sources.some(f=>p==='AGENTS.md'||f.path.startsWith(p.slice(0,-9))))){instructions.push({path,content:await command(root,'git',['show',`${base}:${path}`])});}
- return {project:projectInfo(projectId),base,permittedFiles:files,files:sources,instructions,omittedDependencies:[...dependencies].filter(path=>!sources.some(file=>file.path===path)),coverage:'Committed source only. Planned files and their local source dependencies are prioritized within 24 files and 90,000 characters. Files marked readOnly provide contracts, not permission to edit. Files omitted from this bounded snapshot have not been inspected.'};
+ const productContext=projectId==='meta-clinic'?metaClinicProductContext({configuredRoot:root}):null;
+ return {project:projectInfo(projectId),base,permittedFiles:files,files:sources,instructions,productContext,omittedDependencies:[...dependencies].filter(path=>!sources.some(file=>file.path===path)),coverage:'Committed source only. Planned files and their local source dependencies are prioritized within 24 files and 90,000 characters. Files marked readOnly provide contracts, not permission to edit. Files omitted from this bounded snapshot have not been inspected.'};
 }
 export async function prepareEngineering(root,id,signal,projectId='astra'){
  if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid engineering case.');
@@ -125,33 +135,37 @@ export async function applyEngineering(root,record,files,signal){
  const changedFiles=(await command(workspace,'git',['diff','--cached','--name-only'],signal)).split(/\r?\n/).filter(Boolean);
  return {diff,diffHash:hash(diff),changedFiles};
 }
-export async function verifyEngineering(root,record,signal){
+export async function verifyEngineering(root,record,signal,{baseline=false}={}){
  const workspace=checkWorkspace(root,record);
+ const startedAt=Date.now(),checkedAt=new Date(startedAt).toISOString(),identity=await fixedCheckIdentity(workspace,record.projectId||'astra',signal),measured=result=>({...result,revision:identity.revision,suite:identity.suite,checkedAt,durationMs:Date.now()-startedAt});
  // Only the fixed repository check is executed. Agent text never supplies commands.
- if(record.diffHash&&hash(await command(workspace,'git',['diff','HEAD','--no-ext-diff'],signal))!==record.diffHash)throw Error('Code changed since it was recorded. Review it before running checks.');
+ if(record.diffHash&&!baseline&&hash(await command(workspace,'git',['diff','HEAD','--no-ext-diff'],signal))!==record.diffHash)throw Error('Code changed since it was recorded. Review it before running checks.');
  if(record.projectId==='meta-clinic'){
   const changedFiles=(await command(workspace,'git',['diff','HEAD','--name-only'],signal)).split(/\r?\n/).filter(Boolean);
-  if(changedFiles.some(path=>!editable(path,'meta-clinic')))return {passed:false,summary:'Changes outside the permitted project files need review.'};
-  if(changedFiles.some(path=>path.startsWith('apps/api/')))return {passed:false,summary:'Backend code is saved in the isolated checkout. A separate synthetic test database must be configured before backend checks can run. No clinic database was accessed.'};
-  if(!changedFiles.length)return {passed:false,summary:'No changed files were recorded for Meta Clinic checks.'};
+  if(changedFiles.some(path=>!editable(path,'meta-clinic')))return measured({passed:false,summary:'Changes outside the permitted project files need review.'});
+  if(changedFiles.some(path=>path.startsWith('apps/api/')))return measured({passed:false,summary:'Backend code is saved in the isolated checkout. A separate synthetic test database must be configured before backend checks can run. No clinic database was accessed.'});
+  if(!changedFiles.length&&!baseline)return measured({passed:false,summary:'No changed files were recorded for Meta Clinic checks.'});
+  if(baseline&&(!(record.plan?.files?.length)||record.plan.files.some(path=>!editable(path,'meta-clinic'))))return measured({passed:false,baselineValid:false,summary:'Baseline scope is unavailable in this clean isolated checkout.'});
+  if(baseline&&record.plan.files.some(path=>path.startsWith('apps/api/')))return measured({passed:false,baselineValid:false,summary:'Backend code requires a separate synthetic database before a baseline can run. No frontend baseline was claimed.'});
   try{
    if(process.platform==='win32'){
     const npmCli=resolve(dirname(process.execPath),'node_modules/npm/bin/npm-cli.js');
     if(!existsSync(npmCli))throw Error('The local npm test runner is unavailable.');
     await command(workspace,'git',['diff','--cached','--check'],signal);
-    for(const args of [['test'],['run','format:check'],['run','build'],['audit','--audit-level=high']])await command(resolve(workspace,'apps/web'),process.execPath,[npmCli,...args],signal);
-    return {passed:true,summary:'Meta Clinic frontend tests, formatting, build and dependency audit passed.'};
+    for(const args of [['test'],['run','format:check'],['run','build'],['audit','--audit-level=high']])await command(resolve(workspace,'apps/web'),process.execPath,[npmCli,...args],signal,{timeout:600000});
+    return measured({passed:true,summary:'Meta Clinic frontend tests, formatting, build and dependency audit passed.'});
    }
-   const report=JSON.parse(await command(workspace,'python',['-B','bin/agent-check','--staged','--level','component','--run','--json'],signal));
-   if(!report.outcomes?.length||report.outcomes.some(c=>c.status!=='passed'))return {passed:false,summary:'Meta Clinic checks did not all pass.',report};
-   return {passed:true,summary:'Meta Clinic checks for the changed files passed.',report};
-  }catch(error){return {passed:false,summary:'Meta Clinic checks could not pass in this isolated checkout. '+String(error.stdout||error.stderr||error.message).slice(-15000)};}
+   const report=JSON.parse(await command(workspace,'python',['-B','bin/agent-check','--staged','--level','component','--run','--json'],signal,{timeout:600000}));
+   if(!report.outcomes?.length||report.outcomes.some(c=>c.status!=='passed'))return measured({passed:false,summary:'Meta Clinic checks did not all pass.',report});
+   return measured({passed:true,summary:'Meta Clinic checks for the changed files passed.',report});
+  }catch(error){return measured(checkFailure(error,'Meta Clinic checks could not pass in this isolated checkout.',{timeoutMs:600000}));}
  }
  const npmCli=[resolve(dirname(process.execPath),'node_modules/npm/bin/npm-cli.js'),resolve(root,'node_modules/npm/bin/npm-cli.js')].find(existsSync);
- if(!npmCli)return {passed:false,summary:'The local test runner is unavailable. Install npm beside Node before retrying.'};
- try{await command(workspace,process.execPath,[npmCli,'run','check'],signal);return {passed:true,summary:'Repository tests and production build passed.'};}
- catch(error){return {passed:false,summary:String(error.stdout||error.stderr||error.message).slice(-16000)};}
+ if(!npmCli)return measured({passed:false,infrastructureFailure:true,summary:'The local test runner is unavailable. Install npm beside Node before retrying.'});
+ try{await command(workspace,process.execPath,[npmCli,'run','check'],signal,{timeout:600000});return measured({passed:true,summary:'Repository tests and production build passed.'});}
+ catch(error){return measured(checkFailure(error,'Repository tests and production build did not pass.',{timeoutMs:600000}));}
 }
+export async function verifyEngineeringBaseline(root,record,signal){const workspace=checkWorkspace(root,record),startedAt=Date.now(),checkedAt=new Date(startedAt).toISOString();let identity={revision:null,suite:null};try{identity=await fixedCheckIdentity(workspace,record.projectId||'astra',signal);const dirty=await command(workspace,'git',['status','--porcelain'],signal);if(dirty)return {passed:false,baseline:true,baselineValid:false,infrastructureFailure:true,summary:'Baseline requires a clean isolated checkout before any build edits.',...identity,checkedAt,durationMs:Date.now()-startedAt};const result=await verifyEngineering(root,record,signal,{baseline:true});return {...result,baseline:true};}catch(error){return {...checkFailure(error,'Baseline checks could not complete.'),baseline:true,baselineValid:false,...identity,checkedAt,durationMs:Date.now()-startedAt};}}
 export async function sealEngineering(root,record,signal){
  const workspace=checkWorkspace(root,record);
  const diff=await command(workspace,'git',['diff','HEAD','--no-ext-diff'],signal);

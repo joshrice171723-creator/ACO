@@ -24,6 +24,7 @@ import {prepareEmailApproval} from './mailbox-evidence.js';
 import {projectAccessRouter} from './project-access.js';
 import {libraryInfo,readLibrary} from './libraries.js';
 import {usageReport} from './usage.js';
+import {usageBudgetRouter} from './usage-budget-routes.js';
 import {createQuotaReader} from './quota.js';
 import {agentModel,setAgentModel,modelOptions,modelOptionsFor} from './models.js';
 import {agentProfile,agentFile} from './agent-profile.js';
@@ -92,6 +93,7 @@ app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({
 app.use('/api/sales/targeting',targetingRouter({store}));
 app.use('/api/improvements',improvementsRouter({store,root}));
 app.use('/api/programs',programsRouter({store}));
+app.use('/api/usage-budget',usageBudgetRouter({store}));
 app.use('/api',mailboxRouter({store,google}));
 app.use('/api/project-access',projectAccessRouter({store}));
 app.use('/api/sales',salesRouter({store}));
@@ -104,7 +106,7 @@ app.get('/api/agents/:id/files/:jobId',(req,res)=>{const file=agentFile(store,re
 app.get('/api/support',async(req,res)=>{manager(req.user);res.json(await support.check());});
 app.post('/api/support/check',async(req,res)=>{manager(req.user);res.json(await support.check());});
 app.post('/api/support/recover',async(req,res)=>{owner(req.user);res.json(await support.recover(req.user.id));});
-app.post('/api/support/atlas/repair',(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your founder workspace before repairing Atlas.');res.json(support.repairAtlas(req.user.id));});
+app.post('/api/support/atlas/repair',(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your founder workspace before repairing CEO.');res.json(support.repairAtlas(req.user.id));});
 app.post('/api/support/server/restart',async(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to the founder workspace before restarting Astra.');const restart=await serverRestart.request(req.user.id);res.once('finish',restart.finish);res.once('close',restart.finish);if(res.destroyed)restart.finish();else res.status(202).json(restart.result);});
 app.post('/api/support/autonomous',(req,res)=>{owner(req.user);if(req.actingAs||!local||process.env.ASTRA_DATA_DIR)fail(403,'Autonomous repair is available only in the local founder workspace.');if(typeof req.body.enabled!=='boolean')fail(400,'Choose whether autonomous repair is enabled.');store.set('support:autonomous',req.body.enabled);store.log(req.user.id,req.body.enabled?'Authorized autonomous Patch monitoring and approved repairs for all agents':'Disabled autonomous Patch repairs','support');res.json({enabled:req.body.enabled});});
 app.post('/api/support/settings',(req,res)=>{owner(req.user);if(!local||process.env.ASTRA_DATA_DIR)fail(403,'Automatic recovery is local-only.');if(typeof req.body.autoRecovery!=='boolean')fail(400,'Select an automatic recovery setting.');store.set('support:autoRecovery',req.body.autoRecovery);store.log(req.user.id,req.body.autoRecovery?'Enabled bounded automatic gateway recovery':'Disabled automatic gateway recovery','support');res.json({autoRecovery:req.body.autoRecovery});});

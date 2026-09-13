@@ -15,7 +15,7 @@ export function continueJob(store,user,id,body){
  store.db.exec('BEGIN IMMEDIATE');
  try{
   const parent=owned(user,store.get('jobs',id));
-  if(parent.programId)fail(409,'Continue this task from Projects led by Atlas so its dependencies and reviews stay current.');
+  if(parent.programId)fail(409,'Continue this task from Projects led by CEO so its dependencies and reviews stay current.');
   const message=text(body.message,8000),requestId=text(body.requestId,100);
   if(!message||!requestId)fail(400,'Enter a reply and a request identifier.');
   const existing=store.list('jobs').find(j=>j.parentJobId===id&&j.ownerId===user.id&&j.requestId===requestId);

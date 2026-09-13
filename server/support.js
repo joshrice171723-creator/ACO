@@ -44,11 +44,11 @@ export function createSupport({store,root,health,control,enabled=true,checkPolic
   finally{monitoring=false;}
  }
  function repairAtlas(actor){
-  if(!enabled)fail(403,'Atlas repair is available only in the local Astra workspace.');
-  if(recovering||store.list('jobs').some(j=>j.status==='running'))fail(409,'Wait for active work or recovery to finish before repairing Atlas.');
+  if(!enabled)fail(403,'CEO repair is available only in the local Astra workspace.');
+  if(recovering||store.list('jobs').some(j=>j.status==='running'))fail(409,'Wait for active work or recovery to finish before repairing CEO.');
   try{checkPolicy();}catch{fail(409,'Review the model and subscription policy before repair.');}
   try{const result={...repairAdvisoryRuntime(root),at:now()};store.set('support:atlasRepair',result);store.log(actor,result.message,'support:atlas');return result;}
-  catch{const result={status:'blocked',at:now(),message:'Atlas repair stopped. Unfamiliar setup changes require review.'};store.set('support:atlasRepair',result);store.log(actor,result.message,'support:atlas');fail(409,result.message);}
+  catch{const result={status:'blocked',at:now(),message:'CEO repair stopped. Unfamiliar setup changes require review.'};store.set('support:atlasRepair',result);store.log(actor,result.message,'support:atlas');fail(409,result.message);}
  }
  return {check,recover,repairAtlas,monitor,get busy(){return !!checking||recovering||monitoring;},start(){if(enabled&&!timer){timer=setInterval(()=>monitor().catch(()=>{}),30000);timer.unref();monitor().catch(()=>{});}},stop(){if(timer)clearInterval(timer);timer=null;},async explain(user){const r=await check();if(r.queuePaused)fail(409,'Resume the company queue before asking Patch. Local diagnostics still work while paused.');if(!r.gateway.online||!r.policy.ok)fail(409,'Patch needs a healthy AI connection. Use local diagnostics and gateway recovery first.');if(store.setting('paused:support',false))fail(409,'Enable new runs for Patch first.');if(store.list('jobs').some(j=>j.agentId==='support'&&['queued','running'].includes(j.status)))fail(409,'Patch already has an active support assignment.');agentModel(store,'support');
  const evidence={agents:r.agents,maintenanceHistory:r.maintenanceHistory,monitor:r.monitor,atlas:r.atlas,atlasRepair:r.atlasRepair,checkedAt:r.checkedAt,gateway:r.gateway,policy:r.policy,queuePaused:r.queuePaused,incidents:r.incidents.filter(i=>i.status==='open').map(i=>({agentId:i.agentId,kind:i.kind,jobStatus:i.jobStatus,detectedAt:i.detectedAt})),recovery:r.recovery};

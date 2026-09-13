@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {openStore} from '../server/store.js';
-import {createImprovement,scheduleImprovements,finishImprovement,improvementContext,improvementsRouter} from '../server/improvements.js';
+import {createImprovement,scheduleImprovements,finishImprovement,improvementContext,improvementsRouter,retryImprovementChecks} from '../server/improvements.js';
 import {editable,engineeringContext,applyEngineering,applyEngineeringEdits,prepareEngineering,sealEngineering,mergeEngineering} from '../server/engineering.js';
 
 test('the full employee workflow produces tested code and an Atlas-approved commit',async t=>{
@@ -27,6 +27,11 @@ test('the full employee workflow produces tested code and an Atlas-approved comm
  store.put('improvements',{...store.get('improvements',idea.id),diffHash:null});
  assert.equal(store.get('improvements',idea.id).status,'build');assert.equal(store.list('jobs').length,jobCount);assert.match(readFileSync(join(approvedRecord.workspace,'src/example.js'),'utf8'),/old/);
  const built=await finish({summary:'Changed label',edits:[{path:'src/example.js',oldText:'export const label="old";',newText:'export const label="Call next";'}]});assert.equal(built.status,'test');assert.equal(built.checks.passed,true,built.checks.summary);
+ assert.equal(built.baselineChecks.passed,true,built.baselineChecks.summary);assert.equal(built.benchmark.direction,'unchanged');assert.equal(built.benchmark.usefulness,'unmeasured');
+ // A stopped local check must preserve the code and retry without a model repair.
+ store.put('jobs',{...store.get('jobs',built.jobId),status:'cancelled'});
+ const stopped=store.put('improvements',{...built,status:'needs_attention',recovery:{kind:'check_infrastructure',phase:'after'}}),runsBefore=store.list('aiRuns').length;
+ const retried=await retryImprovementChecks(store,root,stopped);assert.equal(retried.status,'test');assert.equal(retried.diffHash,built.diffHash);assert.equal(retried.attempts,built.attempts);assert.equal(store.list('aiRuns').length,runsBefore);assert.equal(retried.benchmark.direction,'unchanged');
  assert.equal((await finish({summary:'Checked the diff and passing command',approved:true})).status,'accept');
  const accepted=await finish({summary:'Acceptance met',approved:true});assert.equal(accepted.status,'ready');assert.match(accepted.commit,/^[a-f0-9]{40}$/);assert.match(readFileSync(join(root,'src/example.js'),'utf8'),/old/);assert.deepEqual(accepted.history.map(h=>h.stage),['discover','review','build','test','accept']);
 });

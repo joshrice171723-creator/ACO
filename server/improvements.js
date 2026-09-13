@@ -3,7 +3,8 @@ import {owner,fail,text} from './policy.js';
 import {createJob} from './jobs.js';
 import {now} from './store.js';
 import {projectInfo,projectRoot} from './projects.js';
-import {editable,engineeringContext,prepareEngineering,applyEngineering,applyEngineeringEdits,verifyEngineering,sealEngineering,mergeEngineering} from './engineering.js';
+import {editable,engineeringContext,prepareEngineering,applyEngineering,applyEngineeringEdits,verifyEngineering,verifyEngineeringBaseline,sealEngineering,mergeEngineering} from './engineering.js';
+import {compareImprovementChecks} from './improvement-benchmarks.js';
 import {requiredSourcePaths,recoveryForMissingSource} from './review-evidence.js';
 
 const stages={discover:'product',review:'ceo',build:'builder',test:'qa',accept:'ceo'};
@@ -43,11 +44,12 @@ export function startProgramImprovement(store,program,task,projectId){
  return queue(store,{...record,startedAt:now()},'discover');
 }
 export function improvementHoldsCapacity(store,record){
- if(['ready','merging'].includes(record.status))return true;
+ if(['ready','merging','checking'].includes(record.status))return true;
  return Object.hasOwn(stages,record.status)&&Boolean(record.jobId)&&['queued','running'].includes(store.get('jobs',record.jobId)?.status);
 }
 export function normalizeBlockedImprovements(store){
  for(const record of store.list('improvements')){
+  if(record.status==='checking'&&Date.now()-Date.parse(record.checksStartedAt)>660000){store.put('improvements',{...record,status:'needs_attention',error:'The fixed-check retry stopped. Its saved code is preserved; retry checks.'});continue;}
   if(!record.jobId)continue;
   const job=store.get('jobs',record.jobId);
   if(record.status==='needs_attention'&&Object.hasOwn(stages,record.resumeStage)&&['queued','running'].includes(job?.status)){
@@ -110,7 +112,7 @@ export async function improvementContext(store,root,job){
  const record=store.get('improvements',job.improvementId);if(!record||record.jobId!==job.id||record.ownerId!==job.ownerId||record.status!==job.improvementStage)throw Error('This improvement assignment is no longer current.');
  assertMandate(store,record);
  root=projectRoot(root,record.projectId);
- const data={project:projectInfo(record.projectId),title:record.title,problem:record.description,plan:record.plan,checks:record.checks,diff:record.diff};
+ const data={project:projectInfo(record.projectId),title:record.title,problem:record.description,plan:record.plan,checks:record.checks,baselineChecks:record.baselineChecks,benchmark:record.benchmark,diff:record.diff};
  // Repair uses earlier corrections; acceptance uses the latest review. A new test judges its current diff independently.
  if(['build','accept'].includes(job.improvementStage)&&record.testReview)data.review=record.testReview;
  if(record.programId){const dependencies=programDependencyContext(store,record);data.dependencies=dependencies.items;data.dependencyCoverage=dependencies.coverage;}
@@ -134,6 +136,11 @@ export async function finishImprovement(store,root,job,output,signal){
  if(!result||typeof result.summary!=='string'||result.summary.length>8000)throw Error('The work result needs a short summary.');
  record={...record,history:[...record.history,{stage:job.improvementStage,summary:result.summary,at:now(),jobId:job.id}]};
  const current=()=>{assertMandate(store,record);const fresh=store.get('improvements',record.id);if(fresh.jobId!==job.id||fresh.status!==job.improvementStage||store.get('jobs',job.id)?.status==='cancelled')throw Error('Work was cancelled or changed.');};
+ const checked=checks=>{
+  const next={...record,checks,benchmark:compareImprovementChecks(record.baselineChecks,checks)};
+  if(checks.infrastructureFailure)return store.put('improvements',{...next,status:'needs_attention',resumeStage:'build',recovery:{kind:'check_infrastructure',ownerAgentId:'support',status:'needs_attention',phase:'after'},error:'Fixed checks could not finish. The saved code is preserved; retry checks without another model call. '+checks.summary});
+  return queue(store,next,'test');
+ };
  const manifest=store.get('jobs',job.id)?.evidenceManifest;
  const recovery=recoveryForMissingSource({job,result,manifest,previous:record.recovery});
  if(recovery){
@@ -156,17 +163,19 @@ export async function finishImprovement(store,root,job,output,signal){
    return queue(store,{...record,plan:result},'review');
   case 'review':
    if(result.approved!==true)return store.put('improvements',{...record,status:'rejected'});
-   if(!record.workspace){record={...record,...await prepareEngineering(root,record.id,signal,record.projectId)};current();store.put('improvements',record);}return queue(store,record,'build');
+   if(!record.workspace){record={...record,...await prepareEngineering(root,record.id,signal,record.projectId)};current();store.put('improvements',record);}
+   if(!record.baselineChecks){const baselineChecks=await verifyEngineeringBaseline(root,record,signal);current();record={...record,baselineChecks};store.put('improvements',record);if(baselineChecks.infrastructureFailure)return store.put('improvements',{...record,status:'needs_attention',resumeStage:'build',recovery:{kind:'check_infrastructure',ownerAgentId:'support',status:'needs_attention',phase:'before'},error:'The before-change checks could not finish. Retry checks before building. '+baselineChecks.summary});}
+   return queue(store,record,'build');
   case 'build':{
    if(result.blocked===true){const reason=typeof result.blocker==='string'?result.blocker.trim().slice(0,2000):'';if(!reason)throw Error('Forge reported a blocker without a recovery reason. Return the missing prerequisite and next step.');throw Error('Forge could not build: '+reason);}
-   if(record.diffHash){const checks=await verifyEngineering(root,record,signal);current();return queue(store,{...record,checks},'test');}
+   if(record.diffHash){const checks=await verifyEngineering(root,record,signal);current();return checked(checks);}
    if(Array.isArray(result.files)&&result.files.length===0)throw Error('Forge returned no changed files: '+(result.summary.trim().slice(0,2000)||'Return complete files or a specific blocker and recovery step.'));
    const changes=result.edits??result.files;
    if(result.edits!==undefined&&result.files!==undefined)throw Error('Choose exact edits or complete files, not both.');
    if(!Array.isArray(changes)||changes.some(f=>!f||!record.plan.files.includes(f.path)))throw Error('Forge changed files outside the approved plan.');
    const change=await (result.edits!==undefined?applyEngineeringEdits:applyEngineering)(root,record,changes,signal);current();
    record={...record,...change};store.put('improvements',record);
-   const checks=await verifyEngineering(root,record,signal);current();return queue(store,{...record,checks},'test');
+   const checks=await verifyEngineering(root,record,signal);current();return checked(checks);
   }
   case 'test':
    if(result.approved!==true||!record.checks?.passed){
@@ -179,12 +188,26 @@ export async function finishImprovement(store,root,job,output,signal){
    current();const sealed=await sealEngineering(root,record,signal);current();return store.put('improvements',{...record,...sealed,status:'ready',approvedAt:now()});
  }
 }
+export async function retryImprovementChecks(store,root,record){
+ assertMandate(store,record);
+ if(record.status!=='needs_attention'||record.recovery?.kind!=='check_infrastructure')fail(409,'There is no interrupted check to retry.');
+ if(store.list('improvements').some(c=>c.id!==record.id&&(c.projectId||'astra')===(record.projectId||'astra')&&improvementHoldsCapacity(store,c)))fail(409,'Another code change is active for this project.');
+ const locked=store.put('improvements',{...record,status:'checking',checksStartedAt:now(),error:null});
+ try{
+  const before=record.recovery.phase==='before',check=await (before?verifyEngineeringBaseline:verifyEngineering)(projectRoot(root,record.projectId),record);
+  assertMandate(store,locked);if(store.get('improvements',record.id)?.version!==locked.version)fail(409,'This improvement changed while its checks ran.');
+  const next={...locked,...(before?{baselineChecks:check}:{checks:check,benchmark:compareImprovementChecks(record.baselineChecks,check)})};
+  if(check.infrastructureFailure)return store.put('improvements',{...next,status:'needs_attention',error:check.summary});
+  store.log(record.ownerId,'Retried fixed checks without a model call',record.id);
+  return queue(store,{...next,recovery:null,resumeStage:null},before?'build':'test');
+ }catch(error){if(store.get('improvements',record.id)?.version===locked.version)store.put('improvements',{...locked,status:'needs_attention',error:error.message});throw error;}
+}
 export function improvementsRouter({store,root}){
  const router=Router();
  router.get('/',(req,res)=>{const founder=req.user.role==='owner';res.json({mandate:founder?settings(store):undefined,cases:store.list('improvements').filter(c=>founder||c.reportedBy===req.user.id).map(c=>{const job=c.jobId?store.get('jobs',c.jobId):null;return founder?{...c,jobStatus:job?.status,error:c.error||(['blocked','interrupted'].includes(job?.status)?job.error:null)}:{id:c.id,title:c.title,description:c.description,projectId:c.projectId||'astra',status:['blocked','interrupted','cancelled'].includes(job?.status)?'needs_attention':c.status,createdAt:c.createdAt};})});});
  router.post('/',(req,res)=>res.status(201).json(transaction(store,()=>createImprovement(store,req.user,req.body))));
  router.post('/mandate',(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your own workspace.');if(typeof req.body.enabled!=='boolean')fail(400,'Choose on or off.');const mandate={enabled:req.body.enabled,ownerId:req.user.id,maxDaily:3,intervalHours:4};store.set('improvements:mandate',mandate);store.log(req.user.id,'Changed company improvement mandate',String(mandate.enabled));res.json(mandate);});
- router.post('/:id/retry',(req,res)=>{owner(req.user);const record=store.get('improvements',req.params.id);if(!record)fail(404,'Idea not found.');if(record.ownerId!==req.user.id)fail(403,'This improvement belongs to another founder.');const job=record.jobId?store.get('jobs',record.jobId):null;const stage=record.resumeStage||record.status;if(!job||!['blocked','interrupted'].includes(job.status)||!Object.hasOwn(stages,stage))fail(409,'This step cannot be retried.');assertMandate(store,record);if(store.list('improvements').some(c=>c.id!==record.id&&(c.projectId||'astra')===(record.projectId||'astra')&&improvementHoldsCapacity(store,c)))fail(409,'Another code change is active for this project. Its saved recovery can resume when that change finishes.');store.put('improvements',{...record,status:stage,resumeStage:null,error:null});res.json(store.put('jobs',{...job,status:'queued',error:null}));});
+ router.post('/:id/retry',async(req,res)=>{owner(req.user);const record=store.get('improvements',req.params.id);if(!record)fail(404,'Idea not found.');if(record.ownerId!==req.user.id)fail(403,'This improvement belongs to another founder.');if(record.recovery?.kind==='check_infrastructure')return res.json(await retryImprovementChecks(store,root,record));const job=record.jobId?store.get('jobs',record.jobId):null;const stage=record.resumeStage||record.status;if(!job||!['blocked','interrupted'].includes(job.status)||!Object.hasOwn(stages,stage))fail(409,'This step cannot be retried.');assertMandate(store,record);if(store.list('improvements').some(c=>c.id!==record.id&&(c.projectId||'astra')===(record.projectId||'astra')&&improvementHoldsCapacity(store,c)))fail(409,'Another code change is active for this project. Its saved recovery can resume when that change finishes.');store.put('improvements',{...record,status:stage,resumeStage:null,error:null});res.json(store.put('jobs',{...job,status:'queued',error:null}));});
  router.post('/:id/merge',async(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your own workspace.');let record=store.get('improvements',req.params.id);if(!record||record.status!=='ready'||record.version!==req.body.version)fail(409,'Refresh and review the current change.');const authorize=()=>{if(record.programId){if(record.ownerId!==req.user.id)fail(403,'This project belongs to another founder.');assertMandate(store,record);}};authorize();record=store.put('improvements',{...record,status:'merging'});try{const result=await mergeEngineering(projectRoot(root,record.projectId),record,undefined,authorize);res.json(store.put('improvements',{...record,...result,status:'merged'}));}catch(e){store.put('improvements',{...record,status:'ready',error:e.message});throw e;}});
  return router;
 }

@@ -92,7 +92,7 @@ function proposal(value, sources) {
 }
 function boundReview(store, job) {
   const current = store.get('jobs', job.id), review = store.get('targetingReviews', job.targetingReviewId);
-  if (!current || !review || current.targetingReviewId !== review.id || review.jobId !== current.id || current.agentId !== 'ceo' || job.agentId !== 'ceo' || current.ownerId !== review.ownerId || job.ownerId !== current.ownerId) fail(403, 'Targeting jobs must belong to the requesting founder and Atlas.');
+  if (!current || !review || current.targetingReviewId !== review.id || review.jobId !== current.id || current.agentId !== 'ceo' || job.agentId !== 'ceo' || current.ownerId !== review.ownerId || job.ownerId !== current.ownerId) fail(403, 'Targeting jobs must belong to the requesting founder and CEO.');
   actor(store, {id:current.ownerId}, ['owner']);
   return {current, review};
 }
@@ -145,7 +145,7 @@ export function ingestTargetingOutput(store, job, output) {
         const fresh = captureSources();
         if (review.sources.length !== fresh.length || review.sources.some(source => !fresh.some(file => file.path === source.path && file.sha256 === source.sha256 && file.endLine === source.endLine))) throw Error();
         if (store.setting('paused', false) || store.setting('paused:ceo', false)) throw Error();
-      } catch { error = 'Plan could not be applied because its sources changed or Atlas is paused. Request a new plan when ready.'; }
+      } catch { error = 'Plan could not be applied because its sources changed or CEO is paused. Request a new plan when ready.'; }
     }
     let updated = store.put('targetingReviews', {...review, output, proposal:parsed, error, ingestedAt:new Date().toISOString()});
     if (!error) updated = adoptPilotCandidates(store, updated, parsed);
@@ -171,7 +171,7 @@ export function targetingRouter({store}) {
       if (own.filter(item => Date.now() - Date.parse(item.createdAt) < 86400000).length >= 10) fail(429, 'Daily suggestion limit reached.');
       if (own.some(item => item.status === 'pending' && normalizedName(item.name) === normalizedName(name))) fail(409, 'This clinic type already has a pending suggestion.');
       const item = store.add('targetingSuggestions', {ownerId:user.id, name, reason, status:'pending'});
-      store.log(user.id, 'Suggested a clinic type for Atlas', item.id);
+      store.log(user.id, 'Suggested a clinic type for CEO', item.id);
       return item;
     });
     res.status(201).json(suggestion);
@@ -213,7 +213,7 @@ export function targetingRouter({store}) {
     const user = actor(store, req.user, ['owner']);
     shape(req.body ?? {}, []);
     const review = transaction(store, () => {
-      if (store.setting('paused', false) || store.setting('paused:ceo', false)) fail(409, 'Atlas or the company queue is paused.');
+      if (store.setting('paused', false) || store.setting('paused:ceo', false)) fail(409, 'CEO or the company queue is paused.');
       const reviews = store.list('targetingReviews');
       if (reviews.some(r => ['queued', 'running'].includes(store.get('jobs', r.jobId)?.status))) fail(409, 'A targeting review is already active.');
       if (reviews.filter(r => Date.now() - Date.parse(r.createdAt) < 86400000).length >= 3) fail(429, 'Daily targeting review limit reached (3 per 24 hours).');
@@ -246,7 +246,7 @@ export function targetingRouter({store}) {
       }
       if (review.version !== req.body.version) fail(409, 'Review changed. Refresh before approving.');
       const {current} = boundReview(store, store.get('jobs', review.jobId) || {});
-      if (current.status !== 'completed' || !review.ingestedAt) fail(409, 'Wait for Atlas to complete the review.');
+      if (current.status !== 'completed' || !review.ingestedAt) fail(409, 'Wait for CEO to complete the review.');
       const fresh = captureSources();
       if (review.sources.length !== fresh.length || review.sources.some(source => !fresh.some(file => file.path === source.path && file.sha256 === source.sha256 && file.endLine === source.endLine))) fail(409, 'Source evidence is stale. Request a new targeting review.');
       const approvedAt = new Date().toISOString();

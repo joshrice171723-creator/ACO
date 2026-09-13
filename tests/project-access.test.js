@@ -27,7 +27,7 @@ test('worker carries an agent request through a real review job without treating
  global.fetch=async(url,options)=>{const body=JSON.parse(options.body);calls++;
   if(calls===1)assert.match(body.messages[0].content,/projectAccessRequest/);
   else{assert.equal(body.model,'openclaw/ceo');assert.equal(body.tool_choice,'none');assert.match(body.messages[0].content,/authorized by the founder/);}
-  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(calls===1?{projectAccessRequest:{projectId:'meta-clinic',reason:'Synthetic source check'}}:{approved:true,reason:'This task needs implementation evidence.'})}}]}));
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(calls===1?{projectAccessRequest:{projectId:'meta-clinic',reason:'Synthetic source check'}}:{approved:true,reason:'This task needs implementation evidence.'})}}],usage:{prompt_tokens:12,completion_tokens:8,total_tokens:20}}));
  };
  const worker=createWorker({store:f.store,root,secrets:{gateway:'synthetic'},gatewayUrl:'http://127.0.0.1:18879'});
  try{await worker.tick();assert.equal(f.store.get('jobs',f.source.id).status,'completed');assert.match(f.store.get('jobs',f.source.id).output,/request sent/);await worker.tick();assert.equal(f.store.list('projectAccessRequests')[0].status,'approved');resumeAccessWork(f.store);assert.ok(f.store.list('projectAccessRequests')[0].resumedJobId);assert.equal(calls,2);}finally{worker.stop();global.fetch=original;}

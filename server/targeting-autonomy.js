@@ -13,6 +13,6 @@ export function adoptPilotCandidates(store, review, proposal) {
   const adoptedAt = new Date().toISOString();
   store.set('targeting:published', {...previous, version:(previous?.version || 0) + 1, adoptedAt, types});
   const updated = store.put('targetingReviews', {...review, adoptedAt});
-  store.log(review.ownerId, 'Atlas added validated pilot candidates; sales permissions unchanged', review.id);
+  store.log(review.ownerId, 'CEO added validated pilot candidates; sales permissions unchanged', review.id);
   return updated;
 }

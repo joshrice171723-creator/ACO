@@ -34,4 +34,4 @@ if(existsSync(configPath)){
 writeFileSync(configPath,JSON.stringify(config,null,2),{mode:0o600});
 provisionAdvisoryRuntime(root);
 if(!existsSync(resolve(root,'.env')))writeFileSync(resolve(root,'.env'),readFileSync(resolve(root,'.env.example')),{mode:0o600});
-console.log('Astra private gateway configured on 127.0.0.1:18879. Nine agents configured. Luna/Terra for all agents; Sol additionally allowed only for Atlas and Forge. No API-key fallback.');
+console.log('Astra private gateway configured on 127.0.0.1:18879. Nine agents configured. Luna/Terra for all agents; Sol additionally allowed only for the CEO and Forge. No API-key fallback.');

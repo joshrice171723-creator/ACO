@@ -17,7 +17,7 @@ try{
  await page.getByLabel('Where may the team change code?').selectOption('all');assert.equal(await page.getByLabel('Where may the team change code?').inputValue(),'all');
  await page.locator('input[type=file]').setInputFiles({name:'synthetic-checklist.html',mimeType:'text/html',buffer:Buffer.from('<h1>Compare vendors</h1><p>Choose a route after comparing startup access.</p><script>window.UNTRUSTED_EXECUTED=true;</script>')});
  await page.getByText('Tracker imported.',{exact:false}).waitFor();assert.equal(await page.evaluate(()=>window.UNTRUSTED_EXECUTED),undefined);
- await page.getByRole('button',{name:'Let Atlas lead this project'}).click();await page.getByRole('heading',{name:'Synthetic launch checklist'}).waitFor();
+ await page.getByRole('button',{name:'Let the CEO lead this project'}).click();await page.getByRole('heading',{name:'Synthetic launch checklist'}).waitFor();
  const step=()=>page.evaluate(async()=>{const response=await fetch('/fixture/step',{method:'POST'});if(!response.ok)throw Error(await response.text());});
  await step();await page.reload();await page.getByText('Compare synthetic vendor access',{exact:true}).waitFor();
  const comparison=page.locator('details.project-task').filter({has:page.getByText('Compare synthetic vendor access',{exact:true})});await comparison.locator('summary').click();

@@ -11,7 +11,7 @@ const actions=[
  {id:'call',title:'Prepare me for a call',description:'Know what to say and what to ask.',icon:CalendarDays,field:'meetingId',label:'Which meeting?',result:'A short guide for your call.'},
  {id:'followup',title:'Follow up after my call',description:'Turn your call notes into a short email.',icon:ClipboardCheck,field:'meetingId',label:'Which conversation?',result:'A summary and follow-up draft based on your saved call notes.'},
  {id:'day',title:'Plan my day',description:'See which meetings, accounts, and follow-ups need attention.',icon:ListChecks,result:'A short list of what to do next.'},
- {id:'custom',title:'Something else',description:'Tell Nova what you need.',icon:MessageSquare,result:'Ask a question. Nova can also ask Atlas, the company lead, for help.'}
+ {id:'custom',title:'Something else',description:'Tell Nova what you need.',icon:MessageSquare,result:'Ask a question. Nova can also ask CEO, the company lead, for help.'}
 ];
 
 const statusCopy={queued:'Waiting for Nova',running:'Nova is working',completed:'Reply ready',blocked:'Needs attention',interrupted:'Stopped',cancelled:'Cancelled'};

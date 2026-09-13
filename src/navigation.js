@@ -9,7 +9,7 @@ export function workspaceSections(role){
   {id:'connections',label:'My email setup',pages:[['connections','My email setup']]}
  ];
  return [
-  {id:'overview',label:'Overview',pages:[['overview','Company overview'],...(role==='owner'?[['programs','Projects led by Atlas']]:[]),['improvements','Company improvements'],['usage','AI usage']]},
+  {id:'overview',label:'Overview',pages:[['overview','Company overview'],...(role==='owner'?[['programs','Projects led by the CEO']]:[]),['improvements','Company improvements'],['usage','AI usage']]},
   {id:'team',label:sales?'My team':'People & AI',pages:[['team','Teammates'],...(sales?[['memory','Company memory']]:[])]},
   {id:'accounts',label:'Sales',pages:[['accounts','Accounts'],['discover','Find clinics'],['salesHelp','AI help']]},
   ...(['owner','manager'].includes(role)?[{id:'targeting',label:'Clinic targeting',pages:[['targeting','Clinic targeting']]}]:[]),

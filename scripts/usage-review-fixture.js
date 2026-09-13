@@ -1,0 +1,21 @@
+// Real usage routes with an isolated database. No worker or gateway is started.
+import express from 'express';
+import {createServer} from 'vite';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openStore} from '../server/store.js';
+import {usageReport,normalizeTokens} from '../server/usage.js';
+import {usageBudgetRouter} from '../server/usage-budget-routes.js';
+import {checkUsageBudget} from '../server/usage-budget.js';
+const store=openStore(join(mkdtempSync(join(tmpdir(),'astra-usage-review-')),'fixture.sqlite')),user=store.add('users',{name:'Acceptance Founder',role:'owner'}),at=Date.now();
+checkUsageBudget(store,{at:at-60000});
+for(const [age,total] of [[86400000,4395059],[30000,1900000]])store.add('aiRuns',{ownerId:user.id,agentId:'ceo',jobId:crypto.randomUUID(),title:'Isolated recorded-usage case',status:'completed',startedAt:new Date(at-age).toISOString(),finishedAt:new Date(at-age+1000).toISOString(),durationMs:1000,tokens:normalizeTokens({total_tokens:total})});
+const app=express(),vite=await createServer({server:{middlewareMode:true},appType:'custom'});let origin;
+app.use(express.json());app.use((req,res,next)=>{if(origin&&req.headers.host!==new URL(origin).host)return res.sendStatus(403);if(!['GET','HEAD'].includes(req.method)&&req.headers.origin!==origin)return res.sendStatus(403);req.user=user;next();});
+app.get('/fixture/usage',(req,res)=>res.json(usageReport(store,user,{days:req.query.days,agentId:req.query.agentId})));
+app.use('/fixture/usage-budget',usageBudgetRouter({store}));
+app.get('/',async(req,res)=>res.type('html').send(await vite.transformIndexHtml('/',`<!doctype html><html><head><title>Usage budget acceptance</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/scripts/usage-review-fixture.jsx"></script></body></html>`)));
+app.use(vite.middlewares);app.use((error,req,res,next)=>res.status(error.status||500).json({error:error.message}));
+const listener=app.listen(0,'127.0.0.1',()=>{origin=`http://127.0.0.1:${listener.address().port}`;console.log('USAGE FIXTURE '+origin);});
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{await vite.close();store.db.close();listener.close(()=>process.exit(0));});

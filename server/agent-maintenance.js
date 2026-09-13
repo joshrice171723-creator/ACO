@@ -31,7 +31,7 @@ function inspect(root,a){
   return {agentId:a.id,name:a.name,status:'review',kind:'unfamiliar_instructions',fingerprint};
  }catch{return {agentId:a.id,name:a.name,status:'review',kind:'configuration_review',fingerprint:'configuration_review'};}
 }
-export function inspectTeam(root){return [...team.map(a=>inspect(root,a)),{agentId:'ceo-advisory',name:'Atlas employee advisory',...inspectAdvisoryRuntime(root)}];}
+export function inspectTeam(root){return [...team.map(a=>inspect(root,a)),{agentId:'ceo-advisory',name:'CEO employee advisory',...inspectAdvisoryRuntime(root)}];}
 export function repairAgent(root,id){
  if(id==='ceo-advisory')return repairAdvisoryRuntime(root);
  const a=team.find(a=>a.id===id);if(!a)throw Error('Unknown agent.');
@@ -60,8 +60,8 @@ export function createMaintenance({root,store,checkPolicy,inspectAll=()=>inspect
   if(!active()||advisory?.status!=='healthy'||store.setting('paused:ceo',false))return;
   for(const job of store.list('jobs').filter(j=>j.status==='blocked'&&retryEligible(j))){
    // This is the exact worker failure emitted when the isolated advisory bootstrap
-   // changed. Atlas advisory jobs have no tools or external-action lane.
-   if(!/^Atlas advisory bootstrap changed\. Review isolation before retrying\.$/.test(job.error||''))continue;
+   // changed. CEO advisory jobs have no tools or external-action lane.
+   if(!/^CEO advisory bootstrap changed\. Review isolation before retrying\.$/.test(job.error||''))continue;
    const signature=JSON.stringify([job.id,job.finishedAt||job.updatedAt||null,job.error]);
    const key='support:autoRetry:'+job.id,attempt=store.setting(key,null);
    if(attempt?.signature===signature)continue;
@@ -71,8 +71,8 @@ export function createMaintenance({root,store,checkPolicy,inspectAll=()=>inspect
     if(!latest||latest.status!=='blocked'||!retryEligible(latest)||latest.error!==job.error)continue;
     store.put('jobs',{...latest,status:'queued',error:null,automaticRetry:{cause:'verified_atlas_bootstrap_repair',at:new Date().toISOString()}});
     store.set(key,{signature,at:Date.now()});
-    record('ceo-advisory','retried',`Atlas employee advisory: retried once after its verified setup repair.`);
-   }catch{record('ceo-advisory','blocked',`Atlas employee advisory: automatic retry stopped; review required.`);}
+    record('ceo-advisory','retried',`CEO employee advisory: retried once after its verified setup repair.`);
+   }catch{record('ceo-advisory','blocked',`CEO employee advisory: automatic retry stopped; review required.`);}
   }
  }
  function run(){

@@ -52,7 +52,7 @@ export function createProgram(store,user,input){return transaction(store,()=>{
  const existing=store.list('programs').find(p=>p.ownerId===user.id&&p.requestId===requestId);
  if(existing){if(existing.title!==title||existing.brief!==brief||existing.codeProjectId!==codeProjectId)fail(409,'This submission identifier was already used.');return existing;}
  const p=store.add('programs',{ownerId:user.id,title,brief,requestId,codeProjectId,status:'active',phase:'planning',revision:1,tasks:[],planJobId:null,planError:null,createdBy:user.id});
- event(store,p,'Started Atlas project coordination');return p;
+ event(store,p,'Started CEO project coordination');return p;
 });}
 
 export function validatePlan(value,codeProjectId='astra'){
@@ -77,7 +77,7 @@ export function validatePlan(value,codeProjectId='astra'){
   }
   if(!['build','self_improvement'].includes(t.kind)&&t.projectId){
    if(!['astra','meta-clinic'].includes(t.projectId)||!codeProjectId||(codeProjectId!=='all'&&t.projectId!==codeProjectId))fail(400,'Source inspection must use a project selected for this program.');
-   if(!defaultProjectAgents.includes(t.agentId))fail(400,'Assign source inspection to Atlas, Sage, Forge, Scout, or Patch. Sales research uses public sources.');
+   if(!defaultProjectAgents.includes(t.agentId))fail(400,'Assign source inspection to CEO, Sage, Forge, Scout, or Patch. Sales research uses public sources.');
    projectId=t.projectId;
   }
   return {key,title:required(t.title,160),description:required(t.description,4000),agentId:t.agentId,kind:t.kind,projectId,dependsOn:[...new Set(t.dependsOn)],acceptance:t.acceptance.map(a=>required(a,600)),due:t.due?required(t.due,100):null,status:'pending',revision:1,attempts:0,jobId:null};
@@ -94,7 +94,7 @@ const reviewInstruction=`Independently review this exact work against its accept
 
 export function programContext(store,job){
  if(!job.programId)return null;const {p,task}=currentJob(store,job);
- const instruction=(job.programStage==='plan'?planInstruction:job.programStage==='review'?reviewInstruction:workInstruction)+' Source-inspection research may specify projectId from the available code projects when assigned to Atlas, Sage, Forge, Scout, or Patch. Sales and vendor public research should omit projectId to retain web research tools. Every new outgoing email draft must begin: “I’m Joshua Rice’s AI assistant, reaching out on his behalf.” Check supplied business records and disclose incomplete sent-mail coverage; missing records do not establish that outreach is new.';
+ const instruction=(job.programStage==='plan'?planInstruction:job.programStage==='review'?reviewInstruction:workInstruction)+' Source-inspection research may specify projectId from the available code projects when assigned to CEO, Sage, Forge, Scout, or Patch. Sales and vendor public research should omit projectId to retain web research tools. Every new outgoing email draft must begin: “I’m Joshua Rice’s AI assistant, reaching out on his behalf.” Check supplied business records and disclose incomplete sent-mail coverage; missing records do not establish that outreach is new.';
  const evidenceLimit=Math.floor(100000/Math.max(1,task?.dependsOn.length||0));
  const data={project:{title:p.title,brief:p.brief,codeProjectId:p.codeProjectId,availableCodeProjects:p.codeProjectId==='all'?['astra','meta-clinic']:p.codeProjectId?[p.codeProjectId]:[]},teammates:team.map(({id,name,mission})=>({id,name,mission})),task,
   dependencies:task?p.tasks.filter(t=>task.dependsOn.includes(t.key)).map(t=>({key:t.key,title:t.title,result:t.result,founderEvidence:t.founderEvidence,codeEvidence:t.codeEvidence,sourceEvidence:(t.sourceEvidence||t.feedback)?.slice(0,evidenceLimit),sourceEvidenceTruncated:((t.sourceEvidence||t.feedback)?.length||0)>evidenceLimit})):[],
@@ -127,7 +127,7 @@ function queue(store,p,task,stage){
  const job=createJob(store,store.get('users',p.ownerId),{agentId,projectId:task?.projectId||null,title:stage==='plan'?p.title:task.title,prompt:`Project: ${p.title}. ${stage==='plan'?'Plan the supplied checklist.':stage==='review'?'Review this exact deliverable.':task.description}`},{programId:p.id,programTaskKey:task?.key||null,programStage:stage,programRevision:p.revision,taskRevision:task?.revision||null});
  if(task)saveTask(store,p,{...task,status:stage==='review'?'reviewing':'working',jobId:job.id});
  else store.put('programs',{...p,planJobId:job.id,planError:null});
- event(store,p,`Atlas assigned ${stage==='plan'?'project planning':task.title} to ${team.find(a=>a.id===agentId).name}`);
+ event(store,p,`CEO assigned ${stage==='plan'?'project planning':task.title} to ${team.find(a=>a.id===agentId).name}`);
 }
 
 export function finishProgram(store,job,output){
@@ -139,7 +139,7 @@ export function finishProgram(store,job,output){
    if(recovery){saveTask(store,p,{...task,status:recovery.status==='pending'?'recovering':'needs_input',recovery:{...recovery,resumeStage:job.programStage},error:recovery.reason});return;}
   }
   if(job.programStage==='plan'){
-   const tasks=validatePlan(value,p.codeProjectId);store.put('programs',{...p,phase:'working',summary:value.summary,tasks,planError:null});event(store,p,'Atlas created the project task plan');return;
+   const tasks=validatePlan(value,p.codeProjectId);store.put('programs',{...p,phase:'working',summary:value.summary,tasks,planError:null});event(store,p,'CEO created the project task plan');return;
   }
   if(job.programStage==='work'){
    const rawDeliverable=value.deliverable;
@@ -158,7 +158,7 @@ export function finishProgram(store,job,output){
   if(job.programStage!=='review'||!task.result||task.resultHash!==digest(task.result))fail(409,'Work changed after it was submitted for review.');
   const review={summary:value.summary,approved:value.approved===true,agentId:job.agentId,jobId:job.id,resultHash:task.resultHash,at:now()};
   if(job.agentId===(task.result.noChange?task.result.authorAgentId:task.agentId))fail(403,'A different teammate must review the work.');
-  if(!review.approved){const rejectedEvidenceHash=digest({deliverable:task.result.deliverable,evidence:task.result.evidence,noChange:task.result.noChange}),unchanged=task.rejectedEvidenceHash===rejectedEvidenceHash,canRetry=task.attempts<3&&!unchanged;saveTask(store,p,{...task,review,rejectedEvidenceHash,status:canRetry?'pending':'needs_input',attempts:task.attempts+1,feedback:value.summary,error:canRetry?null:unchanged?'The same deliverable was rejected again without changed evidence. Atlas owns recovery.':'The team needs help after three revisions.',recovery:canRetry?task.recovery:{kind:'review_recovery',ownerAgentId:'ceo',status:'needs_attention',reason:value.summary}});return;}
+  if(!review.approved){const rejectedEvidenceHash=digest({deliverable:task.result.deliverable,evidence:task.result.evidence,noChange:task.result.noChange}),unchanged=task.rejectedEvidenceHash===rejectedEvidenceHash,canRetry=task.attempts<3&&!unchanged;saveTask(store,p,{...task,review,rejectedEvidenceHash,status:canRetry?'pending':'needs_input',attempts:task.attempts+1,feedback:value.summary,error:canRetry?null:unchanged?'The same deliverable was rejected again without changed evidence. CEO owns recovery.':'The team needs help after three revisions.',recovery:canRetry?task.recovery:{kind:'review_recovery',ownerAgentId:'ceo',status:'needs_attention',reason:value.summary}});return;}
   let status=value.needsFounder===true||task.kind==='decision'?'needs_input':task.kind==='external'?'waiting_external':'completed';
   let emailId=task.emailId;
   if(status==='waiting_external'&&task.result.emailDraft&&!emailId){
@@ -248,7 +248,7 @@ export async function schedulePrograms(store,root){
     transaction(store,()=>{const c=startProgramImprovement(store,p,task,projectId);saveTask(store,p,{...task,status:'building',improvementId:c.id});});
    }else transaction(store,()=>queue(store,p,task,'work'));
   }
-  p=store.get('programs',p.id);if(p.status==='active'&&p.tasks.length&&p.tasks.every(t=>t.status==='completed')){store.put('programs',{...p,status:'completed',completedAt:now()});event(store,p,'Atlas project completed with reviewed evidence');}
+  p=store.get('programs',p.id);if(p.status==='active'&&p.tasks.length&&p.tasks.every(t=>t.status==='completed')){store.put('programs',{...p,status:'completed',completedAt:now()});event(store,p,'CEO project completed with reviewed evidence');}
  }
 }
 

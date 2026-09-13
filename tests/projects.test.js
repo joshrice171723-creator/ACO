@@ -20,6 +20,7 @@ function fixture(t){
  writeFileSync(join(meta,'AGENTS.md'),'Use synthetic fixtures.');writeFileSync(join(meta,'.gitignore'),'.runtime/\nnode_modules/\n');
  git(['add','.']);git(['commit','-m','Synthetic product']);
  const store=openStore(join(root,'state.sqlite')),owner=store.add('users',{role:'owner'});t.after(()=>store.db.close());
+ const previous=process.env.META_CLINIC_PROJECT_ROOT;process.env.META_CLINIC_PROJECT_ROOT=meta;t.after(()=>{if(previous===undefined)delete process.env.META_CLINIC_PROJECT_ROOT;else process.env.META_CLINIC_PROJECT_ROOT=previous;});
  return {root,meta,git,store,owner};
 }
 test('project source access is fixed, role-gated and unavailable to sales agents',()=>{
@@ -31,7 +32,7 @@ test('project source access is fixed, role-gated and unavailable to sales agents
 });
 test('source snapshot reads committed code and instructions, never uncommitted files or data',async t=>{
  const {root,meta}=fixture(t);writeFileSync(join(meta,'apps/web/src/example.ts'),'UNCOMMITTED PRIVATE WORK');writeFileSync(join(meta,'patient-data.csv'),'SYNTHETIC EXCLUDED DATA');
- const snapshot=await sourceSnapshot(projectRoot(root,'meta-clinic'),[],'meta-clinic');
+ const snapshot=await sourceSnapshot(projectRoot(root,'meta-clinic',{configuredRoot:meta}),[],'meta-clinic');
  assert.equal(snapshot.project.purpose,'Main product');assert.match(snapshot.files[0].content,/old/);assert.equal(snapshot.instructions[0].path,'AGENTS.md');assert.doesNotMatch(JSON.stringify(snapshot),/PRIVATE WORK|EXCLUDED DATA/);
 });
 

@@ -18,7 +18,7 @@ test('agent profiles and downloads preserve employee and agent boundaries',()=>{
  assert.match(agentFile(s,employee,'sales',own.id,root).content,/Synthetic recorded/);assert.throws(()=>agentFile(s,other,'sales',own.id,root),{status:404});assert.throws(()=>agentFile(s,owner,'ceo',own.id,root),{status:404});assert.throws(()=>agentProfile(s,employee,'ceo',root),{status:403});assert.throws(()=>agentFile(s,employee,'sales','../../.env',root),{status:404});assert.equal(agentProfile(s,owner,'sales',root).jobs.length,2);
  }finally{s.db.close();}
 });
-test('model defaults and saved choices are agent-scoped with Sol only for Atlas and Forge',()=>{
+test('model defaults and saved choices are agent-scoped with Sol only for the CEO and Forge',()=>{
  const root=mkdtempSync(join(tmpdir(),'astra-model-')),path=join(root,'test.sqlite');let s=openStore(path);
  assert.equal(agentModel(s,'ceo'),allowedModels[0]);assert.equal(agentModel(s,'sales'),allowedModels[1]);setAgentModel(s,'sales',allowedModels[0]);s.db.close();s=openStore(path);
  try{assert.equal(agentModel(s,'sales'),allowedModels[0]);for(const id of ['ceo','builder']){setAgentModel(s,id,solModel);assert.equal(agentModel(s,id),solModel);}for(const id of ['sales','product','qa','vendors','operations','finance'])assert.throws(()=>setAgentModel(s,id,solModel),{status:400});for(const value of ['openai/gpt-5.6-sol','openai/gpt-6-astra','openai/*','',null])assert.throws(()=>setAgentModel(s,'sales',value),{status:400});s.set('model:sales','openai/gpt-5.6-sol');assert.throws(()=>agentModel(s,'sales'),{status:400});}finally{s.db.close();}

@@ -10,7 +10,7 @@ export function pilotStage(type) {
 export function targetingSource(type, reviews = []) {
   // Never infer authorship from similar clinic names in unrelated plans.
   const review = type.sourceReviewId && reviews.find(r => r.id === type.sourceReviewId);
-  return review ? {label:'From Atlas plan', review} : {label:'Original source unavailable', review:null};
+  return review ? {label:'From CEO plan', review} : {label:'Original source unavailable', review:null};
 }
 
 export function reviewState(review) {
@@ -18,7 +18,7 @@ export function reviewState(review) {
   if (review.adoptedAt) return 'Added for pilot research';
   if (review.error) return 'Needs attention';
   if (needsTargetingDecision(review)) return 'Awaiting your decision';
-  return {queued:'Waiting for Atlas',running:'Atlas is working',cancelled:'Cancelled',blocked:'Blocked',interrupted:'Interrupted'}[review.status] || 'Unavailable';
+  return {queued:'Waiting for the CEO',running:'The CEO is working',cancelled:'Cancelled',blocked:'Blocked',interrupted:'Interrupted'}[review.status] || 'Unavailable';
 }
 
 export function shortReason(value, limit = 180) {
