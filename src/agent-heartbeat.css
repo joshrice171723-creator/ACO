@@ -14,3 +14,10 @@
 .heartbeat-link small { margin-left: auto; font-weight: 400; }
 .heartbeat-link:hover span { text-decoration: underline; }
 .heartbeat-link:focus-visible { outline: 2px solid #dc3545; outline-offset: 3px; border-radius: 4px; }
+.heartbeat-template-picker { display: grid; gap: 14px; padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid var(--border, #dce2de); }
+.heartbeat-panel select { min-width: 0; max-width: 100%; width: 100%; padding: 10px; font: inherit; border: 1px solid var(--border, #dce2de); border-radius: 6px; background: white; color: inherit; }
+.heartbeat-template-picker .btn { justify-self: start; }
+.heartbeat-template-preview { padding: 16px; background: #f4f7f1; border-radius: 8px; }
+.heartbeat-template-preview strong, .heartbeat-template-preview small { display: block; }
+.heartbeat-template-preview p { margin-bottom: 0; overflow-wrap: anywhere; }
+.heartbeat-saved-picker { margin-bottom: 24px; }

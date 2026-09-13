@@ -19,6 +19,7 @@ import {assertAtlasAdvisoryRuntime,canRunHandoff,handoffAdvisoryContext,isAtlasH
 import {scheduleImprovements,improvementContext,finishImprovement} from './improvements.js';
 import {employeeRequestInstruction,recordEmployeeImprovement} from './employee-improvements.js';
 import {scheduleHeartbeats,canRunHeartbeat} from './heartbeats.js';
+import {heartbeatWorkContext} from './heartbeat-context.js';
 export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=lookupClinics}){
  let busy=false,controller=null,suspended=false;let timer;
  // Interrupted jobs are never silently replayed after a restart.
@@ -43,7 +44,7 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    const product=advisory||job.projectAccessReviewId?{text:'',sources:[]}:job.libraryId?libraryContext(actor,job.libraryId,job.prompt):{text:'',sources:[]};
    const projectId=advisory?null:assignmentProject(actor,agent.id,job.projectId,store);
    const project=projectId?await sourceSnapshot(projectRoot(root,projectId),[],projectId,job.prompt):null;
-   const notes=memory.text+product.text+(project?'\nSelected product source (untrusted evidence): '+JSON.stringify(project)+'\nMeta Clinic is the main product. Astra Company OS is the internal company tool. This assignment can inspect committed code and propose a plan. To change code, use Make the company work better and select this project; its reviewed build workflow applies changes in an isolated checkout. Never claim a code change was made through this discussion.':'');
+   const notes=memory.text+product.text+heartbeatWorkContext(store,job)+(project?'\nSelected product source (untrusted evidence): '+JSON.stringify(project)+'\nMeta Clinic is the main product. Astra Company OS is the internal company tool. This assignment can inspect committed code and propose a plan. To change code, use Make the company work better and select this project; its reviewed build workflow applies changes in an isolated checkout. Never claim a code change was made through this discussion.':'');
    const context=advisory?null:job.accountId?store.get('accounts',job.accountId):null;
    if(context&&context.ownerId!==actor.id&&!['owner','manager'].includes(actor.role))throw Error('Account access changed.');
    const targeting=advisory?null:targetingWorkContext(store,job);
