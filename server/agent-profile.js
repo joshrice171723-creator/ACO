@@ -2,7 +2,7 @@ import {readFileSync,existsSync,realpathSync} from 'node:fs';
 import {resolve,relative} from 'node:path';
 import {team,canUse,canOwn,canManage} from './team.js';
 import {fail} from './policy.js';
-import {agentModel,modelOptions} from './models.js';
+import {agentModel,modelOptionsFor} from './models.js';
 import {usageReport} from './usage.js';
 
 function agentFor(user,id){const agent=team.find(a=>a.id===id);if(!agent)fail(404,'Agent not found.');if(!canUse(user,agent))fail(403,'Agent unavailable for your role.');return agent;}
@@ -12,6 +12,6 @@ export function agentProfile(store,user,id,root){
  const jobIds=new Set(jobs.map(j=>j.id));
  let tools=null;try{const config=JSON.parse(readFileSync(resolve(root,'.runtime/openclaw/openclaw.json'),'utf8'));const configured=config.agents?.entries?.[id]?.tools;tools=configured?{allowed:configured.allow||[],denied:configured.deny||[]}:null;}catch{}
  const events=store.db.prepare('SELECT * FROM events ORDER BY created DESC').all().filter(e=>(jobIds.has(e.target)||e.target===id||e.target.startsWith(id+': '))&&(canManage(user)||e.actor_id===user.id)).slice(0,100);
- return {agent:{...agent,model:agentModel(store,id),paused:store.setting('paused:'+id,false)},modelOptions,queuePaused:store.setting('paused',false),jobs,files:jobs.filter(j=>j.output&&reportPath(root,j)).map(j=>({jobId:j.id,name:j.id+'.md',title:j.title,createdAt:j.finishedAt||j.updatedAt,url:'/api/agents/'+id+'/files/'+j.id})),usage:usageReport(store,user,{days:'all',agentId:id}),tools,events,toolTraceAvailable:false};
+ return {agent:{...agent,model:agentModel(store,id),paused:store.setting('paused:'+id,false)},modelOptions:modelOptionsFor(id),queuePaused:store.setting('paused',false),jobs,files:jobs.filter(j=>j.output&&reportPath(root,j)).map(j=>({jobId:j.id,name:j.id+'.md',title:j.title,createdAt:j.finishedAt||j.updatedAt,url:'/api/agents/'+id+'/files/'+j.id})),usage:usageReport(store,user,{days:'all',agentId:id}),tools,events,toolTraceAvailable:false};
 }
 export function agentFile(store,user,id,jobId,root){agentFor(user,id);const job=store.get('jobs',jobId);if(!job||job.agentId!==id||!canOwn(user,job))fail(404,'Report not found.');const path=reportPath(root,job);if(!path)fail(404,'Report not found.');return {name:job.id+'.md',content:readFileSync(path,'utf8')};}

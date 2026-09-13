@@ -11,7 +11,9 @@
     "openclaw:setup": "node scripts/setup-openclaw.js",
     "openclaw:start": "node scripts/openclaw.js gateway run",
     "openclaw:login": "node scripts/openclaw.js models auth login --provider openai --agent ceo",
-    "check": "npm run test && npm run build"
+    "check": "npm run test && npm run build",
+    "graft:build": "graft build --only-dir server --only-dir src --only-dir scripts --only-dir tests --no-ignore",
+    "graft:check": "graft check"
   },
   "engines": {
     "node": ">=24.16.0"

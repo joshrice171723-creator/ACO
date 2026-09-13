@@ -14,7 +14,7 @@ The local founder button is available only while the app binds to `127.0.0.1`. I
 
 - Enter the founder workspace and browse role-filtered areas.
 - Maintain sales and vendor accounts, stages, notes, tasks and structured discovery meetings.
-- Assign work to eight configured AI roles and inspect queued, running, completed or blocked results.
+- Assign work to nine configured AI roles and inspect queued, running, completed or blocked results.
 - Keep company direction, decisions and playbooks in the same Markdown files Obsidian edits. Relevant approved-context notes are selected locally for each AI job; unreviewed reports are excluded.
 - Draft emails, approve an exact version, invalidate approval when edited, and suppress opted-out recipients.
 - Connect an employee's own Google account once OAuth setup is complete. Sending an approved draft, checking tracked replies, checking calendar availability and publishing an invitation are implemented but need live account verification.
@@ -46,9 +46,17 @@ See [SETUP.md](SETUP.md). Client credentials belong only in the ignored `.env` f
 
 Click an AI teammate's card on **People & AI** to open its workspace: assignments, saved run-report downloads, requested plans, token usage, configured tool permissions, and recorded activity. **Ask** opens a scoped assignment; **Request a plan** saves a plan-type assignment. Reports and activity retain employee ownership restrictions. Only real saved Astra reports are indexed, not arbitrary files in external builder workspaces. Live tool-call traces and progress summaries are not captured yet. Plans contain explicit proposals and concise explanations, not private internal reasoning.
 
-The founder can select **Luna** or **Terra** on each card or profile. Changes persist and apply when a new run starts; they do not switch an in-flight run. Terra is the default for Atlas, Sage, Forge, Scout and Ledger; Luna for Nova, Relay and Orbit. Utility work uses Luna. Both the private gateway model policy and Astra's dispatch guard permit only `openai/gpt-5.6-luna` and `openai/gpt-5.6-terra`, with no automatic fallback. Each attempt records its requested model separately from any provider-reported model. This does not establish that either model has completed a live run on the connected account.
+The founder can select **Luna** or **Terra** on each card or profile. **Sol** is additionally available only for Atlas and Forge; their default remains Terra. Changes persist and apply when a new run starts; they do not switch an in-flight run. Terra is the default for Atlas, Sage, Forge, Scout, Ledger and Patch; Luna for Nova, Relay and Orbit. Utility work uses Luna. Both the private gateway model policy and Astra's dispatch guard permit `openai/gpt-5.6-luna` and `openai/gpt-5.6-terra` for everyone, plus `openai/gpt-5.6-sol` only for Atlas and Forge, with no automatic fallback. Each attempt records its requested model separately from any provider-reported model. This does not establish that any selected model has completed a live run on the connected account.
 
 **Pause new runs** prevents that agent's queued assignments from starting; it does not cancel its current run. Company-wide pause applies to every agent and can stop Astra's in-flight request, though provider work may finish. An idle agent does not work without an assignment. Queue state is separate from whether the OpenClaw gateway is online.
+
+## AI support and bounded recovery
+
+**Patch** is the support teammate, using Terra by default (Luna may also be selected). **AI support** is available to the founder and managers; failed-job panels link directly to it. Local diagnostic checks run every 30 seconds while the Astra server is running, without making model calls, even while the company queue is paused or OpenClaw is offline. Incidents are deduplicated by run failure and retain their history. A resumed queue, a responding gateway, and a successfully completed model run are different states.
+
+The founder may request **Recover AI engine**, or opt into bounded automatic recovery (off by default). Recovery never resumes the company or agent queues, replays a failed assignment, changes credentials/model policy, sends messages, or adds billing. It starts Astra's gateway or restarts only its verified owned stalled launcher. Unknown listeners/processes are left untouched; active runs, startup grace, local-only enforcement, a shared launch lock and two attempts per hour bound recovery. Automatic recovery additionally requires eligible waiting work and no unresolved auth/quota/access/configuration incidents, including those beyond the displayed history window.
+
+**Ask Patch to investigate** schedules one normal AI planning assignment from sanitized diagnostic fields when the queue and gateway permit it. This consumes subscription usage and appears in the work queue and usage ledger. Patch has no arbitrary shell or file-writing tools. Its plan cannot execute repairs or change server permissions. Retry controls explain a paused queue and do not pretend that starting the gateway fixed the original assignment.
 
 ## Obsidian memory
 
@@ -63,7 +71,7 @@ Company memory includes a separate **Meta Clinic library** tab for the founder a
 ## Deliberately not represented as complete
 
 - Public hosting, hardened multi-user deployment, monitoring, backups and recovery drills.
-- Verified Google consent, live sending/reply handling and calendar booking until tested with authorized accounts.
+- Live sending/reply handling and calendar booking until tested with authorized accounts.
 - Autonomous discovery campaigns, automatic inbox polling, automatic meeting negotiation and durable scheduled routines.
 - AI CEO autonomous delegation or purchases. Atlas currently proposes decisions and bounded assignments.
 - Sandboxed software execution. Forge and Scout currently produce implementation/review proposals; no unrestricted shell or access to Meta Clinic is granted.
@@ -71,6 +79,8 @@ Company memory includes a separate **Meta Clinic library** tab for the founder a
 - Reliable account quota display; unavailable usage values are shown as unknown, not fabricated.
 
 ## Development and verification
+
+Graft is initialized for this separate repository. `npm run graft:build` builds a local, deterministic graph of `server`, `src`, `scripts` and `tests`; `npm run graft:check` checks freshness. Graph data is ignored by Git and can be rebuilt. Runtime state, credentials, dependencies, the company vault and unrelated projects are excluded from the index. Use `graft ask`, `graft grep` and `graft callers` for navigation; do not use `--deep` or configure a paid LLM provider.
 
 Node.js 24.16+ is required. `npm ci` installs locked dependencies. `npm run check` runs backend/HTTP tests followed by a production build. `node scripts/browser-check.js` is a reproducible local browser navigation/responsive check. Tests create independent synthetic fixtures in temporary directories; no live recipient is contacted.
 

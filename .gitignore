@@ -11,3 +11,6 @@ playwright-report/
 Company Vault/.obsidian/workspace*
 Company Vault/06 Working Notes/
 Company Vault/07 Run Reports/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

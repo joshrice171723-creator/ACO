@@ -32,7 +32,7 @@ The user delegated naming; Astra Company OS is the working name. Explain unfamil
 
 ## Evidence on Hand
 
-Initial company direction and playbooks, a local server implementation and eight configured AI role definitions. No customer performance or production acceptance evidence.
+Initial company direction and playbooks, a local server implementation and nine configured AI role definitions, including Patch for support. No customer performance or production acceptance evidence.
 
 ## Product Principles
 

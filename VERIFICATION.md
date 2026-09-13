@@ -1,29 +1,30 @@
 # Local verification — September 12, 2026
 
-This is an initial local foundation, not the completed autonomous company vision.
+This is a local operating foundation, not the completed autonomous company vision.
 
-## Verified
+## Verified in this delivery
 
-- 34 automated tests passed, including HTTP authorization, approval invalidation, duplicate-send prevention, credential encryption, recovery, subscription-only checks, read-only product-library boundaries, usage aggregation, retry preservation, unknown counters, employee visibility, sanitized/cached/stale quota snapshots, strict model allowlists, model persistence and dispatch headers, and profile/report ownership boundaries.
-- Production frontend build passed.
-- Initial desktop and mobile navigation checks passed without browser console errors.
-- The final Meta Clinic library was inspected in the browser: five selected source notes, original path visible, read-only access.
-- The subscription-only guard passed against the actual local OpenClaw configuration and credential stores. No credential contents were printed.
-- Atlas OAuth sign-in completed. This is not proof of working inference or authentication for every agent.
-- The simplified overview and AI usage workspace were inspected at desktop and 390px mobile widths. Removed workspace chrome is absent, usage filters work, navigation works, and tables scroll within their containers without page overflow.
-- Agent cards open individual profiles. Atlas profile, plan-request prefilling, output empty state, configured tools and activity were checked in the browser. The model selector saved Luna in SQLite and was restored to Terra. Desktop and 390px profile inspection showed no horizontal page overflow and no browser console errors. No assignment was submitted; the company queue remains paused.
-- The actual isolated gateway configuration was regenerated with explicit Luna/Terra policies for all eight agents, Terra/Luna defaults, Luna utility work and empty fallbacks. Astra's local guard passed after regeneration. Old configuration is backed up under ignored `.runtime`. Live inference remains unverified.
-- Per-agent pause toggled to Enable new runs and back in the browser. The original enabled agent state and company-wide paused state were preserved.
-- Saved Google client credentials loaded successfully and a real Google sign-in reached Josh Rice's founder workspace. Google later displayed the account as an approved tester; Astra's connection screen now shows Google connected. No live mail/calendar operation was tested.
+- `npm run check`: **108 tests passed**, zero failures; production frontend build passed. Synthetic tests cover authorization, approval invalidation, duplicate-send prevention, encrypted credentials, company memory boundaries, usage accounting and retry history, model policies, profile/report ownership, support diagnostics, recovery limits, launcher ownership and pause races.
+- Delegated workers implemented and tested gateway control, support failure scenarios, HTTP failure classification and late-pause guards. A separate worker added the individual-agent retry guard. Their changes were integrated into the full test/build pass.
+- Model selectors show Luna/Terra for all nine agents and Sol only for Atlas and Forge. Their defaults remain Terra. Actual isolated OpenClaw configuration has explicit per-agent allowlists, Luna utility work and empty fallbacks. The subscription-only guard passed against the local configuration without printing credential contents.
+- Patch's recovery control successfully started the managed local gateway, followed by an authenticated health check. The support screen reports the engine responding and policy passing. This verifies gateway health, not successful model inference.
+- The company queue and Atlas remain paused. No queued/running assignments were started during recovery. Automatic recovery remains off. The original timeout remains blocked for human review, not labeled repaired.
+- Support controls explain company and individual pauses. Disabled retry actions match server-side enforcement. Full-page desktop (1440px), phone (390px), and user-width (1021px) captures were inspected; the phone page had no horizontal overflow and the browser reported no console errors.
+- A fresh delegated design review found one contrast issue in support notices. The scoped text-color correction was rebuilt and recaptured at all three widths. The reviewer returned `disposition: ship` for that scored correction (6.74:1 contrast), not a whole-application approval. Failure review, the Get help from Patch link, Patch profile and return to recovery console were verified in the browser.
+- Earlier in this delivery, simplified overview, usage filters, profile navigation, plan-request prefilling, saved-output empty state and configured-tools/activity sections were inspected at desktop and phone widths. A model selection persisted to SQLite and was restored to Terra. No AI assignment was submitted during those UI checks.
+- Google OAuth sign-in reached the founder workspace and the connection screen showed Google connected. No live mail/calendar operation was performed.
+- The Meta Clinic library displayed five selected source notes with original paths and read-only access. No product notes were copied or edited.
+- Graft was initialized locally for `server`, `src`, `scripts` and `tests`. Runtime state, secrets, dependencies, company knowledge and unrelated projects are excluded. No paid/deep indexing was used.
 
-## Not verified or complete
+## Remaining verification and scope boundaries
 
-- The first bounded live AI assignment timed out after 300 seconds and remains blocked. Gateway startup/auth warming was slow; successful model output is not verified.
-- After the model-policy change, gateway startup again had not produced a listener during verification. A separate OpenClaw CLI config validator also stalled during startup and was stopped. The direct local guard and synthetic policy tests passed; this is not a successful live OpenClaw model run. The gateway launcher remains starting in the background.
-- OpenClaw restored a configuration backup after detecting missing metadata. The setup script now preserves that metadata on subsequent generation; a healthy restart and successful inference remain required.
-- The new live allowance query did not return usable data within its bounded attempt. The usage page shows unavailable. Provider percentages/reset bars are covered by synthetic tests, not a successful live quota result.
+- The original bounded Atlas assignment timed out after 300 seconds. Successful subscription-backed model output remains unverified. Atlas OAuth sign-in is not proof of inference or authentication for every agent.
+- Gateway startup was slow, and an initial managed launch was blocked before the support recovery succeeded. Unknown processes, stale markers/locks and unverifiable ownership deliberately require manual review; the recovery service does not delete ownership evidence or kill unrelated processes.
+- The live account-allowance query did not return usable data within its bounded attempts, including a refresh after the gateway became healthy. Missing allowance is shown as unavailable. Provider percentages/reset times are covered by synthetic tests, not a successful live quota result.
+- Agent dashboards index saved Astra reports, requested plans, configured permissions and recorded events. They do not yet collect arbitrary external workspace files, live tool-call traces or progress summaries. Private internal reasoning is not exposed.
 - Live email delivery, reply retrieval and calendar booking remain unverified. No email or invitation was sent.
-- Public hosting, employee rollout, automatic research/outreach/booking, scheduled delegation, sandboxed builder execution and autonomous QA are not complete.
-- Only the selected Meta Clinic product notes are connected. The Provider Console is not embedded. North Star is not connected or modified.
+- Public hosting, employee rollout, autonomous outreach/booking, durable AI CEO delegation, sandboxed builder execution and autonomous QA are not complete.
+- Provider Console embedding is not implemented. North Star is not connected or modified.
+- There is no Git remote configured for Astra. Work can be committed locally; pull/push cannot run until a remote is supplied.
 
-Runtime logs, job evidence, tokens and local configuration stay outside Git. See README.md and SETUP.md for scope and remaining setup.
+Runtime logs, job evidence, tokens, local configuration and visual-review captures stay outside Git. README.md and SETUP.md describe the operational boundaries and remaining setup.
