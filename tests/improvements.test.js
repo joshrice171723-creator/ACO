@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {openStore} from '../server/store.js';
 import {createImprovement,scheduleImprovements,finishImprovement,improvementContext,improvementsRouter} from '../server/improvements.js';
-import {editable,applyEngineering,applyEngineeringEdits,prepareEngineering,sealEngineering,mergeEngineering} from '../server/engineering.js';
+import {editable,engineeringContext,applyEngineering,applyEngineeringEdits,prepareEngineering,sealEngineering,mergeEngineering} from '../server/engineering.js';
 
 test('the full employee workflow produces tested code and an Atlas-approved commit',async t=>{
  const {root,store,sales}=fixture(t);const git=repo(root);
@@ -44,6 +44,8 @@ test('exact edits are scoped, reject stale or ambiguous text before writing, and
  await assert.rejects(applyEngineeringEdits(root,record,Array(65).fill(good)),/64 exact text edits/);
  const change=await applyEngineeringEdits(root,record,[good,{path:'src/new.js',oldText:'',newText:'export const added=true;\n'}]);
  assert.match(change.diff,/label="clear"/);assert.deepEqual(new Set(change.changedFiles),new Set(['src/example.js','src/new.js']));assert.equal(readFileSync(file,'utf8'),'export const label="clear";\r\nexport const other="old";\n');assert.match(readFileSync(join(root,'src/example.js'),'utf8'),/old/);
+ writeFileSync(join(root,'src/example.js'),'UNRELATED MAIN CHECKOUT EDIT');
+ const repair=await engineeringContext(root,record);assert.equal(repair.files.find(f=>f.path==='src/example.js').content,readFileSync(file,'utf8'));assert.equal(repair.files.find(f=>f.path==='src/new.js').sourceKind,'isolated_checkout');assert.ok(repair.permittedFiles.includes('src/new.js'));assert.doesNotMatch(JSON.stringify(repair),/UNRELATED MAIN CHECKOUT EDIT/);assert.deepEqual(repair.unavailableApprovedFiles,[]);
 });
 
 test('neither edit format follows dangling links outside the selected checkout',async t=>{

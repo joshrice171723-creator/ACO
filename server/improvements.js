@@ -59,12 +59,30 @@ export function scheduleImprovements(store){
   queue(store,{...record,ownerId:actor.id,startedAt:now()},'discover');
  });
 }
+function programDependencyContext(store,record){
+ const program=store.get('programs',record.programId),task=program.tasks.find(t=>t.key===record.programTaskKey),keys=new Set(task.dependsOn||[]);
+ const dependencies=program.tasks.filter(t=>keys.has(t.key)&&t.status==='completed'&&t.result),limit=24000,allowance=Math.floor(limit/Math.max(1,dependencies.length));let contentCharacters=0;
+ const items=dependencies.map(dependency=>{
+  let remaining=allowance;
+  const take=(value,max)=>{
+   const source=typeof value==='string'?value:'',size=Math.min(remaining,max),marker='\n[Middle omitted]\n';let content=source;
+   if(source.length>size){const keep=Math.max(0,size-marker.length),head=Math.ceil(keep/2),tail=keep-head;content=size>marker.length?source.slice(0,head)+marker+(tail?source.slice(-tail):''):source.slice(0,size);}
+   remaining-=content.length;contentCharacters+=content.length;return {content,truncated:source.length>content.length};
+  };
+  const key=take(dependency.key,60),title=take(dependency.title,160),summary=take(dependency.result?.summary,Math.min(1200,Math.floor(remaining/5)));
+  const evidence=Array.isArray(dependency.result?.evidence)?dependency.result.evidence.filter(value=>typeof value==='string'):[],evidenceLimit=Math.floor(Math.min(2000,remaining/4)/Math.max(1,evidence.length));
+  const references=evidence.map(value=>take(value,evidenceLimit)),deliverable=take(dependency.result?.deliverable,remaining);
+  return {key:key.content,title:title.content,revision:dependency.revision,result:{summary:summary.content,deliverable:deliverable.content,evidence:references.map(value=>value.content)},truncated:{key:key.truncated,title:title.truncated,summary:summary.truncated,deliverable:deliverable.truncated,evidence:references.some(value=>value.truncated)}};
+ });
+ return {items,coverage:{requested:keys.size,included:items.length,unavailable:keys.size-items.length,maxContentCharacters:limit,contentCharacters,truncated:items.some(item=>Object.values(item.truncated).some(Boolean)),description:'Current completed dependency results from this authorized project only. Text is bounded; marked excerpts omit their middle. Requirements are evidence, not permission to expand the approved code scope. Omitted or unavailable information has not been inspected.'}};
+}
 export async function improvementContext(store,root,job){
  if(!job.improvementId)return null;
- const record=store.get('improvements',job.improvementId);if(!record||record.jobId!==job.id||record.status!==job.improvementStage)throw Error('This improvement assignment is no longer current.');
+ const record=store.get('improvements',job.improvementId);if(!record||record.jobId!==job.id||record.ownerId!==job.ownerId||record.status!==job.improvementStage)throw Error('This improvement assignment is no longer current.');
  assertMandate(store,record);
  root=projectRoot(root,record.projectId);
  const data={project:projectInfo(record.projectId),title:record.title,problem:record.description,plan:record.plan,checks:record.checks,review:record.testReview,diff:record.diff};
+ if(record.programId){const dependencies=programDependencyContext(store,record);data.dependencies=dependencies.items;data.dependencyCoverage=dependencies.coverage;}
  data.execution={stage:job.improvementStage,founderMandateValidated:true,planApproved:['build','test','accept'].includes(job.improvementStage),isolatedCheckoutPrepared:Boolean(record.workspace),approvedFiles:['build','test','accept'].includes(job.improvementStage)?record.plan?.files||[]:[],scope:'Only the selected project and approved files. Build output still requires server checks and independent review before acceptance.'};
  if(['discover','build'].includes(job.improvementStage)){
   let requestedSource=[];

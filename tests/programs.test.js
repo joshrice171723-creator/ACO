@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {openStore} from '../server/store.js';
 import {createProgram,validatePlan,schedulePrograms,finishProgram,programContext,canRunProgram,retryProgramJob,migrateProgramOwner,updateProgram,resolveProgramTask,programsRouter} from '../server/programs.js';
-import {finishImprovement} from '../server/improvements.js';
+import {finishImprovement,improvementContext} from '../server/improvements.js';
 import {sendable} from '../server/policy.js';
 import {editable} from '../server/engineering.js';
 import {agentPlaybook} from '../server/agent-playbooks.js';
@@ -147,6 +147,44 @@ test('large task evidence survives review corrections and follows the dependency
  await completeTask(f,p,'inventory');await schedulePrograms(f.store,f.root);
  const handoff=programContext(f.store,f.store.get('jobs',current(f,p,'outreach').jobId));assert.equal(handoff.data.dependencies[0].sourceEvidence,note);assert.equal(handoff.data.dependencies[0].sourceEvidenceTruncated,false);
  assert.throws(()=>resolveProgramTask(f.store,f.user,p.id,'inventory',{action:'revise',revision:current(f,p,'inventory').revision,note:'x'.repeat(100001)}),/100000/);
+});
+
+test('program code stages receive bounded completed dependency requirements within the current owner and revision',async t=>{
+ const f=fixture(t),p=await plan(f,[task('requirements'),task('contract'),task('unrelated'),task('build',{kind:'build',agentId:'builder',dependsOn:['requirements','contract']})]);
+ const requirement='HEAD_REQUIREMENT\n'+'Required behavior. '.repeat(1100)+'\nTAIL_REQUIREMENT';
+ await completeTask(f,p,'requirements',result({summary:'Approved synthetic product requirements.',deliverable:requirement,evidence:['Synthetic requirement source']}));
+ await completeTask(f,p,'contract',result({deliverable:'HEAD_CONTRACT\n'+'Contract facts. '.repeat(1400)+'\nTAIL_CONTRACT',evidence:['Synthetic contract source']}));
+ await completeTask(f,p,'unrelated',result({deliverable:'UNRELATED_TASK_CONTENT'}));await schedulePrograms(f.store,f.root);
+ const improvement=f.store.get('improvements',current(f,p,'build').improvementId),discovery=f.store.get('jobs',improvement.jobId);
+ await finishImprovement(f.store,f.root,discovery,JSON.stringify({summary:'Prepare the selected change.',plan:'Implement the supplied requirements.',files:['src/example.js'],acceptance:['The approved requirements are met.']}));
+ const reviewed=f.store.get('improvements',improvement.id),job=f.store.get('jobs',reviewed.jobId),other=f.store.add('users',{role:'owner'});
+ f.store.add('programs',{ownerId:other.id,tasks:[{key:'requirements',status:'completed',result:{deliverable:'OTHER_OWNER_CONTENT'}}]});f.store.add('emails',{ownerId:f.user.id,body:'RAW_MAILBOX_CONTENT',accessToken:'PRIVATE_PROVIDER_FIELD'});
+ const context=await improvementContext(f.store,f.root,job);
+ assert.deepEqual(context.data.dependencies.map(t=>t.key),['requirements','contract']);assert.match(context.data.dependencies[0].result.deliverable,/^HEAD_REQUIREMENT/);assert.match(context.data.dependencies[0].result.deliverable,/TAIL_REQUIREMENT$/);assert.equal(context.data.dependencies[0].truncated.deliverable,true);
+ assert.match(context.data.dependencies[1].result.deliverable,/^HEAD_CONTRACT/);assert.match(context.data.dependencies[1].result.deliverable,/TAIL_CONTRACT$/);assert.deepEqual(context.data.dependencies[0].result.evidence,['Synthetic requirement source']);
+ const characters=context.data.dependencies.reduce((count,t)=>count+t.key.length+t.title.length+t.result.summary.length+t.result.deliverable.length+t.result.evidence.reduce((n,e)=>n+e.length,0),0);
+ assert.equal(characters,context.data.dependencyCoverage.contentCharacters);assert.ok(characters<=24000);assert.equal(context.data.dependencyCoverage.maxContentCharacters,24000);assert.equal(context.data.dependencyCoverage.unavailable,0);assert.equal(context.data.dependencyCoverage.truncated,true);
+ assert.doesNotMatch(JSON.stringify(context),/UNRELATED_TASK_CONTENT|OTHER_OWNER_CONTENT|RAW_MAILBOX_CONTENT|PRIVATE_PROVIDER_FIELD/);
+ context.data.dependencies[0].result.deliverable='LOCAL_COPY_CHANGE';assert.equal(current(f,p,'requirements').result.deliverable,requirement);
+ await assert.rejects(improvementContext(f.store,f.root,{...job,ownerId:other.id}),/no longer current/);
+ f.store.put('users',{...f.user,disabled:true});await assert.rejects(improvementContext(f.store,f.root,job),/authorization changed/);f.store.put('users',f.user);
+ const saved=f.store.get('programs',p.id);f.store.put('programs',{...saved,tasks:saved.tasks.map(t=>t.key==='build'?{...t,revision:t.revision+1}:t)});await assert.rejects(improvementContext(f.store,f.root,job),/authorization changed/);f.store.put('programs',saved);
+ f.store.put('programs',{...saved,ownerId:other.id});await assert.rejects(improvementContext(f.store,f.root,job),/authorization changed/);
+});
+
+test('conditional no-change reports require review by a different actual agent before completion',async t=>{
+ for(const approved of [true,false]){
+  const f=fixture(t),p=await plan(f,[task('conditional_build',{kind:'build',agentId:'ceo',acceptance:[approved?'Implement the applicable change or document evidence that it does not apply.':'Implement the required visible behavior and supply a reviewed diff.']})]);
+  await schedulePrograms(f.store,f.root);const original=current(f,p,'conditional_build'),improvement=f.store.get('improvements',original.improvementId),discovery=f.store.get('jobs',improvement.jobId);
+  await finishImprovement(f.store,f.root,discovery,JSON.stringify({summary:'Inspected synthetic requirements and source; the conditional behavior is not applicable to this fixture.',noChange:true}));
+  await schedulePrograms(f.store,f.root);assert.notEqual(current(f,p,'conditional_build').status,'review_pending');assert.notEqual(current(f,p,'conditional_build').status,'completed');
+  f.store.put('jobs',{...discovery,status:'completed'});await schedulePrograms(f.store,f.root);assert.equal(current(f,p,'conditional_build').status,'review_pending');assert.equal(current(f,p,'conditional_build').result.noChange,true);
+  await schedulePrograms(f.store,f.root);const pending=current(f,p,'conditional_build'),review=f.store.get('jobs',pending.jobId);
+  assert.equal(pending.status,'reviewing');assert.notEqual(review.agentId,discovery.agentId);
+  finish(f,review,{approved,summary:approved?'The evidenced non-applicability satisfies the conditional criterion.':'A required behavior change is still missing; the no-change report does not satisfy acceptance.'});
+  const outcome=current(f,p,'conditional_build');assert.equal(outcome.status,approved?'completed':'pending');assert.equal(outcome.codeEvidence,null);assert.equal(f.store.get('improvements',improvement.id).commit,undefined);assert.equal(f.store.get('improvements',improvement.id).workspace,undefined);
+  if(!approved){await schedulePrograms(f.store,f.root);assert.notEqual(current(f,p,'conditional_build').status,'completed');assert.notEqual(current(f,p,'conditional_build').improvementId,improvement.id);}
+ }
 });
 
 test('a blocked branch does not stop other work; founder decisions include recorded evidence',async t=>{

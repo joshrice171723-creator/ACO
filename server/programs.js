@@ -15,6 +15,7 @@ function transaction(store,fn){store.db.exec('BEGIN IMMEDIATE');try{const result
 function founder(store,user){const current=user&&store.get('users',user.id);if(!current||current.disabled||current.role!=='owner')fail(403,'Founder access required.');return current;}
 function ownedProgram(store,user,id){founder(store,user);const p=store.get('programs',id);if(!p)fail(404,'Project not found.');if(p.ownerId!==user.id)fail(403,'This project belongs to another founder.');return p;}
 function saveTask(store,p,task){return store.put('programs',{...p,tasks:p.tasks.map(t=>t.key===task.key?task:t)});}
+function currentNoChangeReport(store,p,task,c){const job=c&&store.get('jobs',c.jobId);return c?.status==='no_change'&&c.ownerId===p.ownerId&&c.programId===p.id&&c.programTaskKey===task.key&&c.programTaskRevision===task.revision&&job?.status==='completed'&&job.ownerId===p.ownerId&&job.improvementId===c.id&&job.improvementStage==='discover'&&team.some(agent=>agent.id===job.agentId);}
 function event(store,p,action){store.log(p.ownerId,action,p.id);}
 function required(value,max){const s=text(value,max);if(!s)fail(400,'A nonempty description is required.');return s;}
 export function migrateProgramOwner(store,previous,user){return transaction(store,()=>{
@@ -118,7 +119,8 @@ function programBusinessRecords(store,ownerId){
 }
 
 function queue(store,p,task,stage){
- const agentId=stage==='plan'?'ceo':stage==='review'?(task.agentId==='ceo'?'product':'ceo'):task.agentId;
+ const authorId=task?.result?.noChange?task.result.authorAgentId:task?.agentId;
+ const agentId=stage==='plan'?'ceo':stage==='review'?(authorId==='ceo'?'product':'ceo'):task.agentId;
  if(store.setting('paused:'+agentId,false))return;
  const job=createJob(store,store.get('users',p.ownerId),{agentId,projectId:task?.projectId||null,title:stage==='plan'?p.title:task.title,prompt:`Project: ${p.title}. ${stage==='plan'?'Plan the supplied checklist.':stage==='review'?'Review this exact deliverable.':task.description}`},{programId:p.id,programTaskKey:task?.key||null,programStage:stage,programRevision:p.revision,taskRevision:task?.revision||null});
  if(task)saveTask(store,p,{...task,status:stage==='review'?'reviewing':'working',jobId:job.id});
@@ -149,7 +151,7 @@ export function finishProgram(store,job,output){
   }
   if(job.programStage!=='review'||!task.result||task.resultHash!==digest(task.result))fail(409,'Work changed after it was submitted for review.');
   const review={summary:value.summary,approved:value.approved===true,agentId:job.agentId,jobId:job.id,resultHash:task.resultHash,at:now()};
-  if(job.agentId===task.agentId)fail(403,'A different teammate must review the work.');
+  if(job.agentId===(task.result.noChange?task.result.authorAgentId:task.agentId))fail(403,'A different teammate must review the work.');
   if(!review.approved){saveTask(store,p,{...task,review,status:task.attempts<3?'pending':'needs_input',attempts:task.attempts+1,feedback:value.summary,error:task.attempts<3?null:'The team needs help after three revisions.'});return;}
   let status=value.needsFounder===true||task.kind==='decision'?'needs_input':task.kind==='external'?'waiting_external':'completed';
   let emailId=task.emailId;
@@ -188,7 +190,8 @@ export async function schedulePrograms(store,root){
    p=store.get('programs',p.id);if(p.status!=='active'||store.setting('paused',false))break;let task=p.tasks.find(t=>t.key===original.key);
    if(task.improvementId&&task.status==='needs_input'){
     const c=store.get('improvements',task.improvementId),j=c&&store.get('jobs',c.jobId);
-    if(c?.status==='merged'||live.includes(j?.status)){p=saveTask(store,p,{...task,status:'building',error:null});task=p.tasks.find(t=>t.key===original.key);}
+    const noChange=!task.result?.noChange&&currentNoChangeReport(store,p,task,c);
+    if(c?.status==='merged'||live.includes(j?.status)||noChange){p=saveTask(store,p,{...task,status:'building',error:null});task=p.tasks.find(t=>t.key===original.key);}
    }
    if(task.status==='waiting_external'&&task.emailId){const e=store.get('emails',task.emailId);if(e?.status==='sent'&&e.programTaskRevision===task.revision&&e.programId===p.id&&e.to===task.result?.emailDraft?.to&&e.subject===task.result?.emailDraft?.subject&&e.body===task.result?.emailDraft?.body){saveTask(store,p,{...task,status:'completed',completedAt:now(),founderEvidence:`Approved email sent; provider reference ${e.providerId||e.id}`});}continue;}
    if(task.status==='building'){
@@ -202,7 +205,10 @@ export async function schedulePrograms(store,root){
     }
     p=store.get('programs',p.id);task=p.tasks.find(t=>t.key===original.key);
     if(c?.status==='merged')saveTask(store,p,{...task,status:'completed',completedAt:now(),codeEvidence:{commit:c.commit,checks:c.checks.summary,review:c.testReview.summary,projectId:c.projectId},result:{summary:'Peer-reviewed code merged into the selected repository.',deliverable:c.history?.at(-1)?.summary||c.title,evidence:[c.commit]}});
-    else if(['needs_attention','rejected','no_change'].includes(c?.status)||['blocked','interrupted','cancelled'].includes(store.get('jobs',c?.jobId)?.status))saveTask(store,p,{...task,status:'needs_input',error:c?.error||store.get('jobs',c?.jobId)?.error||'The code team needs guidance. Open the saved improvement.'});
+    else if(currentNoChangeReport(store,p,task,c)){
+     const summary=c.history?.at(-1)?.summary||'Discovery proposed no code change.',result={summary,deliverable:'No code was changed. Independently assess whether this non-applicability report satisfies the task acceptance criteria:\n'+summary,evidence:[`Recorded discovery job ${c.jobId} for improvement ${c.id}`],noChange:true,authorAgentId:store.get('jobs',c.jobId).agentId,jobId:c.jobId};
+     saveTask(store,p,{...task,status:'review_pending',result,resultHash:digest(result),review:null,error:null,codeEvidence:null});
+    }else if(['needs_attention','rejected','no_change'].includes(c?.status)||['blocked','interrupted','cancelled'].includes(store.get('jobs',c?.jobId)?.status))saveTask(store,p,{...task,status:'needs_input',error:c?.error||store.get('jobs',c?.jobId)?.error||'The code team needs guidance. Open the saved improvement.'});
     continue;
    }
    if(['working','reviewing'].includes(task.status)){

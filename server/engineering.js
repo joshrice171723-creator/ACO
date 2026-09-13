@@ -63,7 +63,22 @@ function checkWorkspace(root,caseRecord){
  if(caseRecord.workspace!==expected||!existsSync(expected)||realpathSync(expected)!==expected)throw Error('The selected engineering checkout is unavailable.');
  return expected;
 }
-export async function engineeringContext(root,record){return sourceSnapshot(record.workspace?checkWorkspace(root,record):root,[...(record.plan?.files||[]),...(record.requestedSource||[])],record.projectId||'astra',record.description||'');}
+export async function engineeringContext(root,record){
+ const workspace=record.workspace?checkWorkspace(root,record):null,projectId=record.projectId||'astra';
+ const snapshot=await sourceSnapshot(workspace||root,[...(record.plan?.files||[]),...(record.requestedSource||[])],projectId,record.description||'');
+ if(!workspace)return snapshot;
+ // Repair assignments inspect their existing change, never an unrelated main-checkout edit.
+ const approved=[...new Set(record.plan?.files||[])].filter(path=>editable(path,projectId)),current=[],unavailable=[];let budget=90000;
+ for(const path of approved){
+  const target=engineeringTarget(workspace,path);
+  if(!existsSync(target)){unavailable.push({path,reason:'Not present in this isolated checkout; use the approved new-file edit format when creating it.'});continue;}
+  const content=readFileSync(target,'utf8');if(content.length>budget||current.length>=24){unavailable.push({path,reason:'Current file exceeds the remaining source budget.'});continue;}
+  budget-=content.length;current.push({path,content,readOnly:false,sourceKind:'isolated_checkout'});
+ }
+ for(const file of snapshot.files){if(approved.includes(file.path)||current.length>=24||file.content.length>budget)continue;budget-=file.content.length;current.push({...file,sourceKind:'committed'});}
+ const known=new Set([...snapshot.permittedFiles,...snapshot.files.map(file=>file.path),...snapshot.omittedDependencies]),dependencies=new Set([...snapshot.omittedDependencies,...current.flatMap(file=>localDependencies(file.path,file.content,known))]);
+ return {...snapshot,files:current,permittedFiles:[...new Set([...snapshot.permittedFiles,...approved])],omittedDependencies:[...dependencies].filter(path=>!current.some(file=>file.path===path)),unavailableApprovedFiles:unavailable,coverage:'Approved planned files are current contents of this validated isolated checkout, including earlier build edits. Other contracts are committed source. Unrelated main-checkout edits are excluded. At most 24 files and 90,000 characters are supplied; unavailable files are explicitly listed. Read-only contracts never grant edit permission.'};
+}
 function engineeringTarget(workspace,path){
  const target=resolve(workspace,path);if(!target.startsWith(workspace+sep))throw Error('File is outside the selected project.');
  let parent=target;while(parent!==workspace){
