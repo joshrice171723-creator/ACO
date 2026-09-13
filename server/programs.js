@@ -133,7 +133,8 @@ export function finishProgram(store,job,output){
    const tasks=validatePlan(value,p.codeProjectId);store.put('programs',{...p,phase:'working',summary:value.summary,tasks,planError:null});event(store,p,'Atlas created the project task plan');return;
   }
   if(job.programStage==='work'){
-   const deliverable=required(value.deliverable,24000);
+   const rawDeliverable=value.deliverable;
+   const deliverable=required(rawDeliverable&&typeof rawDeliverable==='object'&&Object.keys(rawDeliverable).length?JSON.stringify(rawDeliverable,null,2):rawDeliverable,24000);
    if(!Array.isArray(value.evidence)||value.evidence.length>20)fail(400,'Return a list of up to 20 evidence references.');
    const result={summary:value.summary,deliverable,evidence:value.evidence.map(e=>required(e,2000)),jobId:job.id};
    if(value.emailDraft&&task.kind==='external')result.emailDraft={to:email(value.emailDraft.to),subject:required(value.emailDraft.subject,200),body:required(value.emailDraft.body,24000)};

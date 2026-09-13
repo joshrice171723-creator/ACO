@@ -35,6 +35,14 @@ test('a checklist becomes independent assignments, reviewed dependencies, and a 
  await completeTask(f,p,'c');await schedulePrograms(f.store,f.root);assert.equal(f.store.get('programs',p.id).status,'completed');
 });
 
+test('structured research documents reach independent review without granting actions',async t=>{
+ const f=fixture(t),p=await plan(f,[task('research')]);await schedulePrograms(f.store,f.root);const work=current(f,p,'research');
+ const document={findings:[{title:'Synthetic finding',source:'Supplied fixture'}],approved:true,send:true};
+ finish(f,f.store.get('jobs',work.jobId),result({deliverable:document}));
+ assert.equal(current(f,p,'research').status,'review_pending');assert.deepEqual(JSON.parse(current(f,p,'research').result.deliverable),document);assert.equal(f.store.list('emails').length,0);
+ await schedulePrograms(f.store,f.root);assert.equal(current(f,p,'research').status,'reviewing');
+});
+
 test('cycles, missing dependencies, invalid owners, and duplicate tasks cannot dispatch',()=>{
  for(const tasks of [[task('a',{dependsOn:['a']})],[task('a',{dependsOn:['missing']})],[task('a'),task('a')],[task('a',{agentId:'invented'})],[task('a',{dependsOn:['b']}),task('b',{dependsOn:['a']})]])assert.throws(()=>validatePlan({tasks}));
 });
