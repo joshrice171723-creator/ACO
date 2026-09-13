@@ -27,7 +27,7 @@ export function continueJob(store,user,id,body){
   if(store.setting('paused:'+parent.agentId,false))fail(409,'Enable new runs for this agent before replying.');
   const child=isAtlasHandoffJob(store,parent)
    ?continueAtlasHandoff(store,user,parent,message,requestId)
-   :createJob(store,user,{agentId:parent.agentId,title:parent.title,prompt:message,accountId:parent.accountId,libraryId:parent.libraryId,workType:parent.workType},{parentJobId:id,conversationId:parent.conversationId||id,requestId});
+   :createJob(store,user,{agentId:parent.agentId,title:parent.title,prompt:message,accountId:parent.accountId,libraryId:parent.libraryId,projectId:parent.projectId,workType:parent.workType},{parentJobId:id,conversationId:parent.conversationId||id,requestId});
   const routed=parent.agentId==='sales'&&asksAtlas(message)?routeNovaRequest(store,user,child):null;
   store.log(user.id,'Continued AI conversation',child.id);store.db.exec('COMMIT');return routed?.source||child;
  }catch(e){store.db.exec('ROLLBACK');throw e;}
