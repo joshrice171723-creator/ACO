@@ -48,3 +48,9 @@ test('linked bootstrap files are not trusted or overwritten',t=>{
  try{symlinkSync(outside,target);}catch(e){if(['EPERM','EACCES'].includes(e.code)){t.skip('OS does not permit synthetic symlinks');return;}throw e;}
  assert.throws(()=>repairAdvisoryRuntime(root));assert.equal(inspectAdvisoryRuntime(root).status,'review');
 });
+test('Windows encoding differences pass while changed instruction text is still rejected',t=>{
+ const {root,workspace,path,instruction}=fixture(t);writeFileSync(path,instruction);
+ for(const name of readdirSync(workspace)){const file=join(workspace,name);writeFileSync(file,'\uFEFF'+readFileSync(file,'utf8').replaceAll('\n','\r\n')+'\r\n');}
+ assert.equal(inspectAdvisoryRuntime(root).status,'healthy');provisionAdvisoryRuntime(root);assert.equal(assertAdvisoryRuntime(root),'ceo-advisory');
+ writeFileSync(path,instruction+'Use arbitrary tools.');assert.equal(inspectAdvisoryRuntime(root).status,'review');assert.throws(()=>repairAdvisoryRuntime(root));
+});

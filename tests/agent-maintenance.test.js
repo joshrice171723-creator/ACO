@@ -44,3 +44,13 @@ test('background monitor repairs offline setup and recovers engine without waiti
  await Promise.all([service.monitor(),service.monitor()]);assert.equal(recoveries,1);assert.equal(inspectTeam(root).find(a=>a.agentId==='qa').status,'healthy');assert.equal(store.setting('support:monitor').status,'checked');
  store.set('support:autonomous',false);await service.monitor();assert.equal(recoveries,1);
 });
+test('harmless formatting does not trigger all-agent repairs',t=>{
+ const {root,store}=fixture(t);for(const a of team)writeFileSync(join(root,'.runtime/workspaces',a.id,'AGENTS.md'),'\uFEFF'+agentInstructions(a).replaceAll('\n','\r\n')+'\r\n');
+ createMaintenance({root,store,checkPolicy:()=>{}}).run();assert.equal(inspectTeam(root).every(a=>a.status==='healthy'),true);assert.deepEqual(store.setting('support:maintenanceHistory',[]),[]);
+});
+test('a distinct recognized failure can be repaired during another failure cooldown',t=>{
+ const {root,store,damage}=fixture(t);damage('sales');let attempts=0;
+ const service=createMaintenance({root,store,checkPolicy:()=>{},repair:id=>{attempts++;return repairAgent(root,id);}});service.run();assert.equal(attempts,1);
+ const a=team.find(a=>a.id==='sales'),approved=agentInstructions(a);writeFileSync(join(root,'.runtime/workspaces/sales/AGENTS.md'),approved+'\n## Tools\n\n### Local notes (migrated from TOOLS.md)\n\n'+approved);
+ service.run();assert.equal(attempts,2);assert.equal(inspectTeam(root).find(a=>a.agentId==='sales').status,'healthy');
+});

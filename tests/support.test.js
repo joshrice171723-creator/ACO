@@ -112,7 +112,7 @@ test('checks deduplicate one failure, record subsequent failures and resolve or 
   store.put('jobs', {...cancelled, status: 'cancelled'});
   await service.check();
   for (const incident of store.list('supportIncidents')) {
-    assert.equal(incident.status, incident.jobId === cancelled.id ? 'cancelled' : 'resolved');
+    assert.ok(incident.jobId === cancelled.id ? incident.status === 'cancelled' : ['resolved','superseded'].includes(incident.status));
     assert.ok(Number.isFinite(Date.parse(incident.resolvedAt)));
   }
   const resolved = store.list('supportIncidents');
@@ -309,6 +309,16 @@ test('watchdog honors blocking incidents beyond the 100-item display window', as
   assert.equal(store.list('supportIncidents').length, 101);
   assert.equal(calls.recover, 0, 'The display cap must not hide a quota recovery gate');
   assert.deepEqual(store.list('jobs'), before);
+});
+test('superseded failures stop blocking recovery without erasing current quota failures',async t=>{
+ const {store,calls,service}=fixture(t);store.set('support:autoRecovery',true);
+ const failed=job(store,{error:'Quota exhausted'});job(store,{status:'queued'});
+ await service.monitor();assert.equal(calls.recover,0);
+ store.put('jobs',{...failed,error:'Synthetic gateway offline',finishedAt:'2026-01-01T00:02:00.000Z'});
+ await service.monitor();assert.equal(calls.recover,1);
+ assert.equal(store.list('supportIncidents').find(i=>i.kind==='quota').status,'superseded');
+ assert.equal(store.list('supportIncidents').find(i=>i.kind==='gateway').status,'open');
+ store.set('paused',true);await service.monitor();assert.equal(calls.recover,1);
 });
 
 test('watchdog does not recover when every queued assignment belongs to a paused agent', async t => {

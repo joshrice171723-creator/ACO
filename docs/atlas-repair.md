@@ -8,7 +8,7 @@ Patch can restore missing approved AGENTS.md instructions and undo the exact rec
 
 Company pause, Patch pause, individual agent pause, active work, account limits and model restrictions still apply. Monitoring continues to record issues during pauses, but repairs stop. Disabling autonomous mode stops future automatic repairs. Existing separately enabled gateway recovery remains a separate setting. Failed assignments, messages, purchases and approvals are not replayed. Review findings and repair results are kept in the console; no external notification channel is configured.
 
-The deterministic watchdog performs these repairs without an AI call. Patch's AI analysis receives its operational evidence but does not have unrestricted shell, credential or permission-editing access. New repair types need implemented and tested procedures. This is authority to repair supported failures across the whole team, not a claim that every possible failure can be fixed automatically.
+The deterministic watchdog performs these repairs without an AI call. Patch's AI analysis receives its operational evidence but does not have unrestricted shell, credential or permission-editing access. New repair types need implemented and tested procedures. This is authority to repair supported failures across the whole team, not a claim that every possible failure can be fixed automatically. Cooldowns distinguish failure signatures, with a separate maximum of three repair attempts per agent per hour. Approved instruction comparisons tolerate Windows line endings, UTF-8 BOMs and final blank lines.
 
 OpenClaw can migrate TOOLS.md into AGENTS.md. Astra previously required eight identical bootstrap files, so the migration blocked employee advisory requests before inference.
 
