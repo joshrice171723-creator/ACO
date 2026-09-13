@@ -6,7 +6,7 @@ import {team,canUse} from './team.js';
 
 export const projects=[
  {id:'meta-clinic',name:'Meta Clinic',purpose:'Main product'},
- {id:'astra',name:'Astra Company OS',purpose:'Internal company tool'}
+ {id:'astra',name:'Meta Clinic Company OS',purpose:'Internal company tool'}
 ];
 export function projectInfo(id='astra'){
  const project=projects.find(p=>p.id===id);if(!project)fail(400,'Choose a listed project.');return project;

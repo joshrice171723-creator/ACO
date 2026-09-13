@@ -4,7 +4,7 @@ import {ArrowRight,Bot,Check,ChevronDown,ExternalLink,FolderKanban,PencilLine,Sh
 const tabs=[['workstreams','Workstreams'],['dependencies','Outside dependencies'],['outreach','Outreach & quotes'],['company','Company setup']];
 const statusLabels={queued:'Queued',running:'Working now',completed:'Response ready',blocked:'Blocked',interrupted:'Interrupted',cancelled:'Cancelled'};
 const workstreamStatuses=['Open','Researching','Waiting outside','Ready for decision','Complete','Deferred'];
-const codeScopes=[['','Research and planning only'],['meta-clinic','Meta Clinic source'],['astra','Astra Company OS source']];
+const codeScopes=[['','Research and planning only'],['meta-clinic','Meta Clinic source'],['astra','Meta Clinic Company OS source']];
 const date=value=>value?new Date(value+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'No date';
 
 function StatePill({children}){const tone=/complete|selected|live|ready for decision/i.test(children)?'good':/blocked|gate|not ready/i.test(children)?'bad':/waiting|pending|open|not checked|sandbox|access review/i.test(children)?'warn':'neutral';return <span className={'portfolio-state '+tone}>{children}</span>;}

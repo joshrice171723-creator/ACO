@@ -178,4 +178,4 @@ app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint not found.'}));
 if(process.argv.includes('--production'))app.use(express.static(resolve(root,'dist')));else{const {createServer}=await import('vite');const vite=await createServer({root,server:{middlewareMode:true},appType:'spa'});app.use(vite.middlewares);}
 app.get('/{*path}',(req,res)=>res.sendFile(resolve(root,'dist/index.html')));
 app.use((e,req,res,next)=>{console.error(`[Astra] ${req.method} ${req.path}: ${e.status||500}`);res.status(e.status||500).json({error:e.status?e.message:'Astra could not complete the request. Check local diagnostics.'});});
-httpServer=app.listen(port,host,()=>console.log(`Astra Company OS: ${origin} · ${local?'local founder setup':'Google login required'} · no OpenAI API billing`));
+httpServer=app.listen(port,host,()=>console.log(`Meta Clinic Company OS: ${origin} · ${local?'local founder setup':'Google login required'} · no OpenAI API billing`));

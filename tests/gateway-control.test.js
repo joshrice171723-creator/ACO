@@ -183,7 +183,7 @@ test('handshake timeout retains ownership evidence and releases operation lock',
 });
 
 test('Windows quoting supports spaces and rejects malformed quoted ownership',()=>{
- assert.deepEqual(windowsArgv('"C:\\Program Files\\node.exe" "C:\\Astra Company OS\\scripts\\openclaw.js" gateway run --astra-supervise'),['C:\\Program Files\\node.exe','C:\\Astra Company OS\\scripts\\openclaw.js','gateway','run','--astra-supervise']);
+ assert.deepEqual(windowsArgv('"C:\\Program Files\\node.exe" "C:\\Meta Clinic Company OS\\scripts\\openclaw.js" gateway run --astra-supervise'),['C:\\Program Files\\node.exe','C:\\Meta Clinic Company OS\\scripts\\openclaw.js','gateway','run','--astra-supervise']);
  assert.deepEqual(windowsArgv('"unterminated'),[]);
 });
 
