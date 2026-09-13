@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowRight,Check,ChevronDown,FileUp,Pause,Play,Plus} from 'lucide-react';
 import './project-coordinator.css';
+import MetaClinicPortfolio from './MetaClinicPortfolio.jsx';
 
 const names={ceo:'CEO',sales:'Nova',vendors:'Relay',operations:'Orbit',finance:'Ledger',product:'Sage',builder:'Forge',qa:'Scout',support:'Patch'};
 const labels={pending:'Up next',working:'In progress',review_pending:'Ready for review',reviewing:'Independent review',building:'Building & checking',needs_input:'Needs your input',waiting_external:'Waiting outside the team',completed:'Complete'};
@@ -23,7 +24,7 @@ export async function readChecklist(file){
 }
 
 export default function ProjectCoordinator({api,onOpenJob,onMail,onImprovements}){
- const [data,setData]=useState(null),[selected,setSelected]=useState(null),[creating,setCreating]=useState(false),[title,setTitle]=useState(''),[brief,setBrief]=useState(''),[codeProjectId,setCodeProjectId]=useState('astra'),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[notes,setNotes]=useState({}),[reading,setReading]=useState({});
+ const [data,setData]=useState(null),[view,setView]=useState('portfolio'),[selected,setSelected]=useState(null),[creating,setCreating]=useState(false),[title,setTitle]=useState(''),[brief,setBrief]=useState(''),[codeProjectId,setCodeProjectId]=useState('astra'),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[notes,setNotes]=useState({}),[reading,setReading]=useState({});
  const requestId=useRef(crypto.randomUUID());
  const notesRef=useRef({}),readsRef=useRef({}),viewRef=useRef({id:null,revision:0}),programRef=useRef(null),mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
@@ -49,8 +50,9 @@ export default function ProjectCoordinator({api,onOpenJob,onMail,onImprovements}
  const done=program?.tasks.filter(t=>t.status==='completed').length||0,attention=program?.tasks.filter(t=>['needs_input','waiting_external'].includes(t.status)).length||0;
  async function taskAction(task,action){const key=program.id+':'+task.key;if(busy||readsRef.current[key])return;const note=notesRef.current[key]||'';if(await act(`/programs/${program.id}/tasks/${task.key}`,{action,note,revision:task.revision}))if(notesRef.current[key]===note)setTaskNote(key,'');}
  return <section className="project-coordinator" aria-label="Projects led by CEO">
-  <header className="project-intro"><div><span className="project-eyebrow">ATLAS · PROJECT COORDINATOR</span><h2>Give the team an outcome.</h2><p>CEO assigns the work, reviews the results, and keeps the next steps moving.</p></div><button className="btn primary" onClick={()=>setCreating(true)}><Plus size={17}/>New project</button></header>
-  {error&&<p className="alert" role="alert">{error}</p>}{notice&&<p className="project-notice" role="status">{notice}</p>}
+  <header className="project-intro"><div><h2>Company initiatives</h2><p>See what matters, who is working on it, and give the team the next instruction.</p></div><div className="project-view-actions">{view==='portfolio'?<span className="btn selected" aria-current="page">Meta Clinic readiness</span>:<button className="btn" onClick={()=>{setView('portfolio');setCreating(false);}}>Meta Clinic readiness</button>}<button className={'btn '+(view==='projects'?'selected':'')} aria-pressed={view==='projects'} onClick={()=>{setView('projects');setCreating(false);}}>Coordinated projects</button><button className="btn primary" onClick={()=>{setView('projects');setCreating(true);}}><Plus size={17}/>New project</button></div></header>
+  {view==='portfolio'&&<MetaClinicPortfolio api={api} onOpenJob={onOpenJob} onCoordinated={async id=>{await refresh();setSelected(id);setView('projects');setCreating(false);setNotice('CEO will plan the portfolio and start routine assignments automatically.');}}/>}
+  {view==='projects'&&<>{error&&<p className="alert" role="alert">{error}</p>}{notice&&<p className="project-notice" role="status">{notice}</p>}
   {data?.paused&&<p className="alert" role="status">Company work is paused. {data.pauseReason||'Resume the company queue to continue.'} Your projects are saved.</p>}
   {!data&&!error&&<p role="status">Loading projects…</p>}
   {showCreate&&<form className="project-intake" onSubmit={async e=>{e.preventDefault();const result=await act('/programs',{title,brief,codeProjectId,requestId:requestId.current});if(result){setSelected(result.id);setCreating(false);setTitle('');setBrief('');setNotice('CEO will plan the checklist and start routine assignments automatically.');requestId.current=crypto.randomUUID();}}}>
@@ -81,6 +83,6 @@ export default function ProjectCoordinator({api,onOpenJob,onMail,onImprovements}
     })}</div>
     <details className="project-original"><summary>Original checklist & project controls</summary><pre>{program.brief}</pre>{['active','paused'].includes(program.status)&&<button className="btn" disabled={busy} onClick={()=>act('/programs/'+program.id,{action:'cancel',version:program.version})}>Stop this project</button>}</details>
    </div>
-  </div>}
+  </div>}</>}
  </section>;
 }

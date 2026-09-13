@@ -88,6 +88,7 @@ The support extension inherits this established console language. It adds eviden
 - Persistent dark navigation and charcoal work surfaces.
 - Compact named actions and line-separated work records.
 - Explicit status, reasons and evidence beside recovery controls.
+- Dense readiness ledgers that keep source boundaries, ownership, recorded agent work and next actions visible together.
 
 Initial-build history (the following original note applies to the initial build, not the later support extension):
 
@@ -96,6 +97,8 @@ Design workflow note: the Impeccable concept helper failed with a Windows native
 Support extension review, 2026-09-12: the fresh delegated reviewer reported only the scored notice/explanation contrast issue. The then-current #43564b foreground on #f4eddd was reported at 6.74:1; final disposition was ship for that scored contrast fix only, with no visible regressions reported. The build passed per the supplied handoff. This documentation pass inspected source, not the running app; it does not claim whole-app design verification, accessibility certification or production readiness.
 
 That support contrast result belongs to the former light theme and does not certify the later dark theme. The targeting documentation refresh on 2026-09-13 records the current shared tokens and the user-requested board direction in `.impeccable/surfaces/src-targetingplan-jsx.md`. Its review scope is desktop board/detail and mobile top/detail viewport screenshots using synthetic records. The delegated reviewer's final disposition is ship for three scored fixes: guidance contrast (reported at approximately 6.93:1), a full first card visible in the mobile first viewport, and corrected design documentation; no regression was observed in that scoped evidence. This documentation pass inspected source only and records that supplied verdict without claiming whole-app verification. No image comp was needed for the concrete in-app board direction, and no raster asset ships with this change; screenshots are test evidence.
+
+The Meta Clinic readiness extension applies the same console language to a cross-functional operating ledger. Its supplied finish-review disposition is ship for the reviewed surface. The durable pattern is recorded here; the surface-specific responsibility, evidence and responsive contract lives in `.impeccable/surfaces/src-metaclinicportfolio-jsx.md`. This documentation update does not turn a design verdict into proof of live integrations, commercial readiness or clinical operation.
 
 ## Colors
 
@@ -133,6 +136,8 @@ The shared shell caps its main content at 1610px. Support presents three state c
 At 650px and below, support introduction and health columns stack; each state becomes a label/value row, action buttons fill the width, and incident padding contracts to 18px 12px. This support breakpoint is distinct from the incumbent navigation and form transition at 700px.
 
 Clinic targeting uses four stage columns with 16px gaps, two columns at 1200px and below, and one at 700px and below. Focused records use two equal columns with a 40px gap for evidence and the pilot editor; on mobile they stack and the editor gets a top divider. The mobile preamble is compact: the responsibility line remains, introductory and review-notice supporting prose is hidden, and all view labels remain while History and Suggestions counts are hidden. The final reviewed mobile capture showed the full first card in the first viewport; that evidence is limited to the captured viewport and synthetic state.
+
+The readiness ledger keeps each workstream as one line-separated two-column record: decision and ownership context on the left, recorded agent work and row actions on the right. Assignment and state forms open inline across the full record so users do not lose the workstream context. At 1050px and below, activity stacks under the workstream with a top divider; at 900px and below, evidence, outreach and company sections become one column while the five-count summary becomes a compact three-column grid; at 580px and below, the header and its action area stack.
 
 ## Elevation & Depth
 
@@ -174,6 +179,12 @@ The focused record separates rationale, pilot goals, known gaps and expandable e
 
 AI cards open individual workspaces. Use a named profile button for keyboard access and explicit text for pausing new runs. Company queue state must override misleading idle/ready labels. Model selectors live on both cards and profiles. Separate assignments, saved outputs, explicit plans, and configured permissions; never dress missing telemetry up as live activity.
 
+### Readiness workstream ledger
+
+Use a warm boundary banner immediately below the surface header to name the source and evidence date, then state what the record does not prove. Keep aggregate assignment count in the summary and the recorded agent-work count inside every workstream; an empty row says no one is assigned rather than implying invisible activity.
+
+Each workstream remains a dense line-separated record rather than a detached card. Show status, title, target, exact next action and best-fit teammates before the activity column. Keep “Assign an agent” and “Update state” as explicit row actions. Their forms open inline within that record: assignment selects the teammate, bounded source access and requested outcome; state editing records status, target date, exact next action and founder note. Preserve the warning that source access does not grant patient-data access or permission to publish.
+
 Support health uses a definition list with textual engine, company-queue and guard states. Failure history uses line-separated records with a named assignment link, a neutral status badge, dated metadata, guidance and explicit actions. An empty history describes the absence of recorded incidents.
 
 ### Recovery controls
@@ -190,11 +201,14 @@ Keep the workspace chrome minimal: no simulated company switcher, redundant brea
 - Do keep pause explanations, disabled controls and role-dependent actions aligned with the actual reported state.
 - Do preserve visible keyboard focus, labeled native inputs and reduced-motion behavior.
 - Do preserve Atlas/Nova responsibility, recorded provenance, explicit priority absence and founder sales decisions in targeting.
+- Do pair readiness counts with inspectable recorded work and an explicit no-assignment state.
+- Do keep source date, evidence boundary and non-proven states visible before the ledger.
 
 ### Don't:
 
 - Don't replace a blocked-state explanation with a health-colored badge alone.
 - Don't imply recovery resumes the company queue or retries assignments.
 - Don't treat the narrow support review as whole-app design verification or production readiness.
+- Don't turn readiness workstreams into isolated cards that separate actions from their owner, evidence and current state.
 
 Not canonized: the low-contrast support foreground superseded by the historical light-theme fix is not a reusable palette variant. The incumbent tiny, tracked brand sublabel is not promoted into an eyebrow or kicker pattern for future surfaces.
