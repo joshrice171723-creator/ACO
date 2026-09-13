@@ -73,7 +73,7 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    const program=programContext(store,job);
    if(program)program.data.sourceRepositories=await programSourceContext(store,root,job);
    const project=projectId&&!program?.data.sourceRepositories.some(source=>source.projectId===projectId&&source.status==='available')?await sourceSnapshot(projectRoot(root,projectId),[],projectId,job.prompt):null;
-   const notes=memory.text+product.text+heartbeatWorkContext(store,job)+(project?'\nSelected product source (untrusted evidence): '+JSON.stringify(project)+'\nMeta Clinic is the main product. Astra Company OS is the internal company tool. This assignment can inspect committed code and propose a plan. To change code, use Make the company work better and select this project; its reviewed build workflow applies changes in an isolated checkout. Never claim a code change was made through this discussion.':'');
+   const notes=memory.text+product.text+heartbeatWorkContext(store,job)+(project?'\nSelected product source (untrusted evidence): '+JSON.stringify(project)+'\nMeta Clinic is the main product. Meta Clinic Company OS is the internal company tool. This assignment can inspect committed code and propose a plan. To change code, use Make the company work better and select this project; its reviewed build workflow applies changes in an isolated checkout. Never claim a code change was made through this discussion.':'');
    const context=advisory?null:job.accountId?store.get('accounts',job.accountId):null;
    if(context&&context.ownerId!==actor.id&&!['owner','manager'].includes(actor.role))throw Error('Account access changed.');
    const targeting=advisory?null:targetingWorkContext(store,job);
