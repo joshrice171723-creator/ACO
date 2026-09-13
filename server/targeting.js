@@ -254,7 +254,7 @@ export function targetingRouter({store}) {
       const history = store.setting('targeting:pilotOutcomes', {});
       const types = selected.map(type => {
         const old = previous?.types.find(item => normalizedName(item.name) === normalizedName(type.name)) || history[type.id];
-        return {...type, id:old?.id || type.id, category:old?.category || 'pilot', pilot:old?.pilot || {status:'not_started'}};
+        return {...type, sourceReviewId:review.id, id:old?.id || type.id, category:old?.category || 'pilot', pilot:old?.pilot || {status:'not_started'}};
       });
       const published = {version:(previous?.version || 0) + 1, approvedAt, types};
       store.set('targeting:published', published);

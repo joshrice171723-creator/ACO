@@ -12,10 +12,11 @@ export function workspaceSections(role){
   {id:'overview',label:'Overview',pages:[['overview','Company overview'],['improvements','Company improvements'],['usage','AI usage']]},
   {id:'team',label:sales?'My team':'People & AI',pages:[['team','Teammates'],...(sales?[['memory','Company memory']]:[])]},
   {id:'accounts',label:'Sales',pages:[['accounts','Accounts'],['discover','Find clinics'],['salesHelp','AI help']]},
+  ...(['owner','manager'].includes(role)?[{id:'targeting',label:'Clinic targeting',pages:[['targeting','Clinic targeting']]}]:[]),
   ...(!sales?[{id:'vendors',label:'Vendors',pages:[['vendors','Vendor relationships']]}]:[]),
   {id:'work',label:'Work',pages:[['work','Assignments'],['mail','Email review'],['meetings','Meetings & calls'],['audit','Activity']]},
   ...(!sales?[{id:'memory',label:'Company memory',pages:[['memory','Company memory']]}]:[]),
   {id:'connections',label:'Settings',pages:[['connections','Connections & configuration']]}
  ];
 }
-export function sectionFor(page,role){return page==='support'?'team':page==='targeting'?'accounts':workspaceSections(role).find(section=>section.pages.some(([id])=>id===page))?.id||'overview';}
+export function sectionFor(page,role){return page==='support'?'team':page==='targeting'?(role==='sales'?'accounts':'targeting'):workspaceSections(role).find(section=>section.pages.some(([id])=>id===page))?.id||'overview';}

@@ -13,6 +13,7 @@ test('routine planning adds pilot candidates without sales authority or removing
   const review=store.add('targetingReviews',{ownerId:'synthetic-founder'});
   const result=adoptPilotCandidates(store,review,{types:[{id:'new',name:'New clinic',category:'sales',pilot:{status:'completed'}}]});
   assert.deepEqual(store.setting('targeting:published').types[0],existing);
+  assert.equal(store.setting('targeting:published').types[1].sourceReviewId,review.id);
   assert.equal(validateTargetingSearch(store,{purpose:'pilot',clinicTypes:['New clinic']})[0].pilot.status,'not_started');
   assert.throws(()=>validateTargetingSearch(store,{purpose:'sales',clinicTypes:['New clinic']}));
   const version=store.setting('targeting:published').version;

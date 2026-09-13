@@ -7,7 +7,7 @@ export function adoptPilotCandidates(store, review, proposal) {
   const normalize = name => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
   for (const type of proposal.types) {
     if (!types.some(existing => normalize(existing.name) === normalize(type.name))) {
-      types.push({...type, category:'pilot', pilot:{status:'not_started'}});
+      types.push({...type, sourceReviewId:review.id, category:'pilot', pilot:{status:'not_started'}});
     }
   }
   const adoptedAt = new Date().toISOString();
