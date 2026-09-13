@@ -3,6 +3,7 @@ import {team,canUse} from './team.js';
 import {fail,owned} from './policy.js';
 import {now} from './store.js';
 import {assertAdvisoryRuntime} from './advisory-runtime.js';
+import {employeeImprovementProgress} from './employee-improvements.js';
 
 const sourceAgentId='sales',targetAgentId='ceo',handoffKind='atlas_advisory';
 const sourceAgentName='Nova',targetAgentName='Atlas';
@@ -66,7 +67,7 @@ export function continueAtlasHandoff(store,user,parent,message,requestId){
  store.log(user.id,'Continued Atlas advisory conversation',child.id);return child;
 }
 function latestHandoffJob(store,root){let latest=root;const seen=new Set();while(!seen.has(latest.id)){seen.add(latest.id);const next=store.list('jobs').find(j=>j.parentJobId===latest.id&&j.handoffKind===handoffKind&&j.status!=='cancelled');if(!next)break;latest=next;}return latest;}
-function handoffView(store,job){return {job:latestHandoffJob(store,job),sourceAgentName,targetAgentName,requesterName:job.requesterName};}
+function handoffView(store,job){const latest=latestHandoffJob(store,job);return {job:latest,improvement:employeeImprovementProgress(store,latest)||employeeImprovementProgress(store,job),sourceAgentName,targetAgentName,requesterName:job.requesterName};}
 export function handoffsForJob(store,user,id){
  const job=owned(user,store.get('jobs',id));
  if(isAtlasHandoffJob(store,job))return {outgoing:[],incoming:{sourceJobId:job.handoffFromJobId,sourceAgentName,targetAgentName,requesterName:job.requesterName}};
