@@ -12,10 +12,20 @@ import {editable,applyEngineering,prepareEngineering,sealEngineering,mergeEngine
 test('the full employee workflow produces tested code and an Atlas-approved commit',async t=>{
  const {root,store,sales}=fixture(t);const git=repo(root);
  writeFileSync(join(root,'package.json'),JSON.stringify({scripts:{check:'node --check src/example.js'}}));git(['add','package.json']);git(['commit','-m','Synthetic check']);
- const idea=createImprovement(store,sales,{title:'Clear next step',description:'Use a clear call label.'});scheduleImprovements(store);
+ const idea=createImprovement(store,sales,{title:'Clear next step',description:'Proposal for independent review: use a clear call label.'});scheduleImprovements(store);
  async function finish(result){const record=store.get('improvements',idea.id),job=store.get('jobs',record.jobId);store.put('jobs',{...job,status:'running'});await finishImprovement(store,root,job,JSON.stringify(result));store.put('jobs',{...job,status:'completed'});return store.get('improvements',idea.id);}
  assert.equal((await finish({summary:'Found confusing copy',plan:'Change the label',files:['src/example.js'],acceptance:['Label says Call next']})).status,'review');
  assert.equal((await finish({summary:'Bounded and useful',approved:true})).status,'build');
+ const approvedRecord=store.get('improvements',idea.id),approvedJob=store.get('jobs',approvedRecord.jobId),context=await improvementContext(store,root,approvedJob);
+ assert.equal(context.data.execution.stage,'build');assert.equal(context.data.execution.planApproved,true);assert.equal(context.data.execution.isolatedCheckoutPrepared,true);assert.deepEqual(context.data.execution.approvedFiles,['src/example.js']);assert.match(context.instruction,/proposal wording.*does not require another approval/);
+ const jobCount=store.list('jobs').length;
+ await assert.rejects(finish({summary:'Missing fixture source',blocked:true,blocker:'Supply the missing synthetic fixture before retrying.',files:[]}),/Supply the missing synthetic fixture/);
+ await assert.rejects(finish({summary:'The synthetic prerequisite is missing.',files:[]}),/Forge returned no changed files: The synthetic prerequisite is missing/);
+ await assert.rejects(finish({summary:'Missing reason',blocked:true}),/blocker without a recovery reason/);
+ store.put('improvements',{...store.get('improvements',idea.id),diffHash:'synthetic-saved-diff'});
+ await assert.rejects(finish({summary:'Saved build is blocked',blocked:true,blocker:'The saved diff still needs a prerequisite.'}),/The saved diff still needs a prerequisite/);
+ store.put('improvements',{...store.get('improvements',idea.id),diffHash:null});
+ assert.equal(store.get('improvements',idea.id).status,'build');assert.equal(store.list('jobs').length,jobCount);assert.match(readFileSync(join(approvedRecord.workspace,'src/example.js'),'utf8'),/old/);
  const built=await finish({summary:'Changed label',files:[{path:'src/example.js',content:'export const label="Call next";\n'}]});assert.equal(built.status,'test');assert.equal(built.checks.passed,true,built.checks.summary);
  assert.equal((await finish({summary:'Checked the diff and passing command',approved:true})).status,'accept');
  const accepted=await finish({summary:'Acceptance met',approved:true});assert.equal(accepted.status,'ready');assert.match(accepted.commit,/^[a-f0-9]{40}$/);assert.match(readFileSync(join(root,'src/example.js'),'utf8'),/old/);assert.deepEqual(accepted.history.map(h=>h.stage),['discover','review','build','test','accept']);
