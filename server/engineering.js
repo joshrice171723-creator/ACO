@@ -6,6 +6,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {projectInfo} from './projects.js';
 import {metaClinicProductContext} from './product-context.js';
 import {team} from './team.js';
+import {requiredSourcePaths} from './review-evidence.js';
 
 const execute=promisify(execFile);
 const protectedFiles=new Set(['server/index.js','server/worker.js','server/jobs.js','server/store.js','server/policy.js','server/engineering.js','server/improvements.js','server/employee-improvements.js','server/targeting.js','server/targeting-autonomy.js','server/team.js','server/models.js','server/subscription-policy.js','server/dev-preview.js','server/google.js','server/handoffs.js','server/conversations.js']);
@@ -78,7 +79,8 @@ function checkWorkspace(root,caseRecord){
 }
 export async function engineeringContext(root,record){
  const workspace=record.workspace?checkWorkspace(root,record):null,projectId=record.projectId||'astra';
- const snapshot=await sourceSnapshot(workspace||root,[...(record.plan?.files||[]),...(record.requestedSource||[])],projectId,record.description||'');
+ const readHints=requiredSourcePaths(record.description||'');
+ const snapshot=await sourceSnapshot(workspace||root,[...(record.plan?.files||[]),...(record.requestedSource||[]),...readHints],projectId,record.description||'');
  if(!workspace)return snapshot;
  // Repair assignments inspect their existing change, never an unrelated main-checkout edit.
  const approved=[...new Set(record.plan?.files||[])].filter(path=>editable(path,projectId)),current=[],unavailable=[];let budget=90000;

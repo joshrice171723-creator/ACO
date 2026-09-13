@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {projectRoot,assignmentProject} from '../server/projects.js';
-import {sourceSnapshot,prepareEngineering,applyEngineering,verifyEngineering,editable} from '../server/engineering.js';
+import {sourceSnapshot,engineeringContext,prepareEngineering,applyEngineering,verifyEngineering,editable} from '../server/engineering.js';
 import {openStore} from '../server/store.js';
 import {createJob} from '../server/jobs.js';
 import {continueJob} from '../server/conversations.js';
@@ -65,6 +65,15 @@ test('builder snapshots prioritize local dependencies without granting writes to
  const retry=await improvementContext(store,root,job);
  assert.ok(retry.data.source.files.some(f=>f.path==='server/conversations.js'&&f.readOnly));assert.doesNotMatch(JSON.stringify(retry.data.source),/SYNTHETIC EXCLUDED CONFIG/);assert.deepEqual(retry.data.execution.approvedFiles,record.plan.files);
  const fenced=await improvementContext(store,root,{...job,output:'```json\n'+job.output+'\n```'});assert.deepEqual(fenced.data.source.files.map(f=>f.path),retry.data.source.files.map(f=>f.path));
+});
+
+test('an explicit described read hint prioritizes an allowlisted contract without changing edit scope',async t=>{
+ const {root}=fixture(t),git=args=>execFileSync('git',args,{cwd:root,windowsHide:true,stdio:'pipe'}).toString().trim();
+ git(['init']);git(['config','user.name','Synthetic']);git(['config','user.email','synthetic@example.invalid']);mkdirSync(join(root,'server'));writeFileSync(join(root,'.gitignore'),'state.sqlite*\n');
+ writeFileSync(join(root,'server','aaa-unrelated-large.js'),'export const unrelated="'+('x'.repeat(60000))+'";\n');writeFileSync(join(root,'server','conversations.js'),'export const contract="'+('y'.repeat(40000))+'";\n');git(['add','.']);git(['commit','-m','Synthetic read hint context']);
+ const baseline=await engineeringContext(root,{projectId:'astra',description:'Inspect the repository.'}),hinted=await engineeringContext(root,{projectId:'astra',description:'Read server/conversations.js before proposing a plan.'});
+ assert.ok(baseline.files.some(file=>file.path==='server/aaa-unrelated-large.js'));assert.equal(baseline.files.some(file=>file.path==='server/conversations.js'),false);
+ const contract=hinted.files.find(file=>file.path==='server/conversations.js');assert.ok(contract);assert.equal(contract.readOnly,true);assert.equal(hinted.files.some(file=>file.path==='server/aaa-unrelated-large.js'),false);assert.equal(hinted.permittedFiles.includes('server/conversations.js'),false);
 });
 
 test('missing priority source reports the gap and falls back to committed discovery',async t=>{
