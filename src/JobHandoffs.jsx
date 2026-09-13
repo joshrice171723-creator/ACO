@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {agentLabel} from './agent-labels.js';
 import AgentResult from './AgentResult.jsx';
 import './handoffs.css';
 
@@ -15,20 +16,21 @@ export default function JobHandoffs({job,api,paused,onOpen}){
  return <section className="job-handoffs" aria-label="Team handoff">
   {error&&<p className="support-notice" role="alert">Could not update the handoff: {error}</p>}
   {data?.incoming&&<>
-   <h3>Request received by {data.incoming.targetAgentName}</h3>
-   <p>{data.incoming.sourceAgentName} brought this request from {data.incoming.requesterName}.</p>
+   <h3>Request received by {agentLabel(data.incoming.targetAgentName)}</h3>
+   <p>{agentLabel(data.incoming.sourceAgentName)} brought this request from {data.incoming.requesterName}.</p>
    <p className="handoff-state" role="status">{handoffStatus(job)}</p>
-   <button className="btn" disabled={busy} onClick={()=>open(data.incoming.sourceJobId)}>View original request to {data.incoming.sourceAgentName}</button>
+   <button className="btn" disabled={busy} onClick={()=>open(data.incoming.sourceJobId)}>View original request to {agentLabel(data.incoming.sourceAgentName)}</button>
    <p className="handoff-note">Replies stay linked to the original request. Recommendations do not approve or change the pilot list.</p>
   </>}
   {data?.outgoing?.map(item=><article key={item.job.id}>
-   <h3>{item.sourceAgentName} asked {item.targetAgentName}</h3>
+   <h3>{agentLabel(item.sourceAgentName)} asked {agentLabel(item.targetAgentName)}</h3>
    <p>On behalf of {item.requesterName}</p>
    <p className="handoff-state" role="status">{handoffStatus(item.job)}</p>
+   {item.improvement&&<div role="status"><h4>Nova’s update for {item.requesterName}</h4><p>{item.improvement.message}</p></div>}
    {item.job.error&&<p className="support-notice">{item.job.error}</p>}
-   {item.job.output?<><h4>{item.targetAgentName}’s response</h4><AgentResult output={item.job.output}/></>:<p>No reply yet. This updates as the request progresses.</p>}
-   <button className="btn" disabled={busy} onClick={()=>open(item.job.id)}>{item.job.output?`Reply to ${item.targetAgentName}`:'View CEO request'}</button>
-   <p className="handoff-note">A reply is advice, not confirmation that the requested change was made.</p>
+   {item.job.output?<><h4>{agentLabel(item.targetAgentName)}’s response</h4><AgentResult output={item.job.output}/></>:<p>No reply yet. This updates as the request progresses.</p>}
+   <button className="btn" disabled={busy} onClick={()=>open(item.job.id)}>{item.job.output?`Reply to ${agentLabel(item.targetAgentName)}`:'View CEO request'}</button>
+   {!item.improvement&&<p className="handoff-note">Advice from Atlas. No app change has been recorded for this request.</p>}
   </article>)}
   {data&&canSend&&!data.outgoing?.length&&<>
    <h3>No request sent to Atlas</h3>

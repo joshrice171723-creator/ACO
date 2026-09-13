@@ -1,0 +1,8 @@
+import React from 'react';
+import {LoaderCircle,MessageCircle,ArrowRight} from 'lucide-react';
+import {agentLabel} from './agent-labels.js';
+const describe=job=>job.salesSearchId?'Finding clinics and ways to contact them':({research:'Learning about a clinic',intro:'Writing a first email',reply:'Helping you write back',call:'Getting you ready for a call',followup:'Writing a follow-up',day:'Planning your next steps',custom:'Working on your question'}[job.salesAction?.action]||job.title);
+export default function NovaWork({jobs,paused,onOpen,onProfile}){
+ const mine=jobs.filter(j=>j.agentId==='sales'),current=mine.find(j=>j.status==='running'),waiting=mine.filter(j=>j.status==='queued');
+ return <section className="nova-work" aria-label="Nova’s work"><div className="nova-work-heading"><span className={'nova-work-mark '+(current?'is-working':'')} aria-hidden="true">{current?<LoaderCircle size={28}/>:<MessageCircle size={28}/>}</span><div><h2>{agentLabel('sales')}</h2><p role="status">{current?'Working for you now':paused?'Taking a break. Your work is saved.':waiting.length?'Your work is waiting to start.':'Ready to help you.'}</p></div>{onProfile&&<button className="text-button" onClick={onProfile}>See Nova’s work <ArrowRight size={16}/></button>}</div>{current&&<button className="list-row" onClick={()=>onOpen(current)}><span className="grow"><strong>{describe(current)}</strong><small>{current.title}</small></span><ArrowRight size={18}/></button>}{waiting.length>0&&<details open><summary>Up next · {waiting.length}</summary><ol>{waiting.map(j=><li key={j.id}><button className="text-button" onClick={()=>onOpen(j)}>{describe(j)}</button></li>)}</ol></details>}</section>;
+}

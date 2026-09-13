@@ -1,0 +1,13 @@
+# Company improvement workflow
+
+Astra has a persisted improvement case for each employee report or scheduled source review. The founder can enable or pause the mandate in Company improvements. While enabled, the existing worker schedules at most three new cases per day and a source review at most once every four hours. Reports take priority. Global and teammate pauses still apply. Subscription limits still pause work with no paid fallback.
+
+Sage investigates, Atlas reviews the plan, Forge supplies complete files, Astra applies them to the case's Git worktree and runs the fixed `npm run check`, Scout reviews the diff and check result, and Atlas accepts or rejects it. Failed checks return to Forge for at most two repairs. Each stage records its assignment, summary and evidence. Acceptance creates a local reviewed commit. Bringing that commit into the main checkout is an explicit founder action and requires a clean checkout and a fast-forward merge. It does not push, restart the app or claim a deployment.
+
+The model cannot supply commands, change its mandate, choose another repository, change dependencies, or edit protected authorization and runtime files. The discovery plan names up to eight allowed files; Forge must stay within that list. The source reader excludes credentials and runtime data. The test checkout gets synthetic runtime secrets, not the live database or provider login. Dependencies are shared through a directory junction. A Git worktree is a checkout boundary, not an operating-system sandbox; local tests are trusted code and retain the host user's filesystem rights. Deployment into an untrusted multi-tenant environment requires a separate sandboxed executor.
+
+Paused or interrupted work remains visible. Explicit retry never silently resends email or replays external business actions. A changed diff invalidates final code approval. Unmerged or rejected worktrees remain for inspection; they are not deleted automatically.
+
+Sales staff see only their own reports and plain progress, never engineering paths or diffs. Their home focuses on the next conversation, clinic counts, emails to check, call notes and saved help. Nova is instructed to use short sentences, familiar words, and one next step. This is a product-wide sales convention, not an employee profile attribute. Call notes preserve the existing meeting record and follow-up flow.
+
+Validation uses synthetic repositories, employee records and generated responses to exercise the complete stage sequence, actual file application, fixed checks, review invalidation, commit creation, duplicate reports and employee access boundaries. Model correctness and live provider availability remain separate from those deterministic checks.

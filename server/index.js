@@ -17,6 +17,7 @@ import {handoffRouter,routeNovaRequest} from './handoffs.js';
 import {continueJob,conversationHistory} from './conversations.js';
 import {salesRouter} from './sales.js';
 import {targetingRouter} from './targeting.js';
+import {improvementsRouter} from './improvements.js';
 import {libraryInfo,readLibrary} from './libraries.js';
 import {usageReport} from './usage.js';
 import {createQuotaReader} from './quota.js';
@@ -81,6 +82,7 @@ app.get('/auth/google/callback',async(req,res)=>{const flow=req.session.oauth;de
 });
 app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({error:'Sign in to Astra.'});res.set('Cache-Control','no-store');next();});
 app.use('/api/sales/targeting',targetingRouter({store}));
+app.use('/api/improvements',improvementsRouter({store,root}));
 app.use('/api/sales',salesRouter({store}));
 app.use('/api/jobs',handoffRouter({store}));
 app.get('/api/overview',async(req,res)=>{const scoped=k=>store.list(k).filter(x=>canOwn(req.user,x));res.json({user:viewUser(req.user),accounts:scoped('accounts'),tasks:scoped('tasks'),emails:scoped('emails'),meetings:scoped('meetings'),jobs:scoped('jobs'),team:team.filter(a=>canUse(req.user,a)).map(a=>({...a,model:agentModel(store,a.id),modelOptions:modelOptionsFor(a.id),paused:store.setting(`paused:${a.id}`,false)})),modelOptions,paused:store.setting('paused',false),gateway:await worker.health()});});
