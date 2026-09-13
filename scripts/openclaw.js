@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {existsSync,readFileSync,unlinkSync,lstatSync,realpathSync} from 'node:fs';
+import {patchOpenClawThinking} from './openclaw-thinking.js';
 const root=fileURLToPath(new URL('../',import.meta.url));
 export const stateDir=resolve(root,'.runtime/openclaw');
 export function cleanEnv(){
@@ -41,6 +42,7 @@ export function superviseGateway({host=process,spawnProcess=spawn,workspace=root
    if(stored.version!==saved.version||stored.pid!==saved.pid||stored.root!==saved.root||stored.startedAt!==saved.startedAt)throw Error('Launcher marker changed.');
    identity=saved;
    if(!existsSync(cliPath))throw Error('OpenClaw installation is missing.');
+   if(resolve(cliPath)===cli)patchOpenClawThinking(resolve(cliPath,'..'));
    started=true;clearTimeout(timer);
    const child=spawnProcess(process.execPath,[cliPath,'gateway','run'],{env:cleanEnv(),cwd:canonicalRoot,stdio:'inherit',windowsHide:true});
    child.once('spawn',()=>{if(host.connected)host.send({type:'astra-gateway-started'},()=>{});});

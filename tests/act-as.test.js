@@ -30,7 +30,7 @@ async function fixture(t,{local=true}={}){
  // Use production business handlers with in-memory records and synthetic Google
  // responses; no worker, runtime configuration, sessions DB or live mailbox.
  vm.runInNewContext(source.slice(source.indexOf('const fields='),source.indexOf("app.post('/api/jobs'")),context);
- for(const prefix of ["app.get('/api/overview'",'function draftInput(',"app.post('/api/emails'","app.post('/api/emails/:id/approve'","app.post('/api/emails/:id/send'","app.post('/api/suppressions'","app.post('/api/agents/:id/model'"])vm.runInNewContext(line(prefix),context);
+ for(const prefix of ["app.get('/api/overview'",'function draftInput(',"app.post('/api/emails'","app.post('/api/emails/:id/approve'","app.post('/api/emails/:id/send'","app.post('/api/suppressions'","app.post('/api/agents/:id/model'","app.post('/api/agents/:id/thinking'"])vm.runInNewContext(line(prefix),context);
  const syncStart=source.indexOf("app.post('/api/mail/sync'");
  vm.runInNewContext(source.slice(syncStart,source.indexOf("app.get('/api/replies'",syncStart)),context);
  app.use('/api/sales/targeting',targetingRouter({store}));
@@ -80,6 +80,7 @@ test('real business writes and reads execute as Lou, retain ownership guards and
  const overview=await f.request('/api/overview');assert.deepEqual(overview.body.accounts.map(r=>r.id),[created.body.id]);
  assert.equal((await f.request(`/api/accounts/${other.id}`,{method:'PATCH',body:{version:other.version,name:'Forbidden'}})).status,403);
  assert.equal((await f.request('/api/agents/sales/model',{method:'POST',body:{model:'anything'}})).status,403);
+ assert.equal((await f.request('/api/agents/sales/thinking',{method:'POST',body:{thinking:'high'}})).status,403);
  assert.equal((await f.request('/api/sales/targeting/request',{method:'POST',body:{}})).status,403);
  const action=await f.request('/api/sales/actions',{method:'POST',body:{action:'custom',notes:'Synthetic research request'}});
  assert.equal(action.status,202);assert.equal(action.body.ownerId,f.lou.id);

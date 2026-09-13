@@ -27,7 +27,7 @@ import {libraryInfo,readLibrary} from './libraries.js';
 import {usageReport} from './usage.js';
 import {usageBudgetRouter} from './usage-budget-routes.js';
 import {createQuotaReader} from './quota.js';
-import {agentModel,setAgentModel,modelOptions,modelOptionsFor} from './models.js';
+import {agentModel,setAgentModel,modelOptions,modelOptionsFor,setAgentThinking} from './models.js';
 import {agentProfile,agentFile} from './agent-profile.js';
 import {heartbeatRouter,heartbeatSummary} from './heartbeats.js';
 import {createSupport} from './support.js';
@@ -117,6 +117,7 @@ app.get('/api/team',(req,res)=>{manager(req.user);res.json({users:store.list('us
 app.get('/api/usage',(req,res)=>res.json({...usageReport(store,req.user,{days:String(req.query.days||'30'),agentId:String(req.query.agentId||'')}),quota:canManage(req.user)?quotaReader.read():null}));
 app.post('/api/usage/refresh',async(req,res)=>{manager(req.user);res.json(await quotaReader.refresh());});
 app.post('/api/agents/:id/model',(req,res)=>{owner(req.user);const agent=team.find(a=>a.id===req.params.id);if(!agent)fail(404,'Agent not found.');const model=setAgentModel(store,agent.id,req.body.model);store.log(req.user.id,'Changed AI model',`${agent.id}: ${model}`);res.json({agentId:agent.id,model});});
+app.post('/api/agents/:id/thinking',(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your founder workspace to change thinking levels.');const agent=team.find(a=>a.id===req.params.id);if(!agent)fail(404,'Agent not found.');const thinking=setAgentThinking(store,agent.id,req.body.thinking);store.log(req.user.id,'Changed thinking level',`${agent.id}: ${thinking}`);res.json({agentId:agent.id,thinking});});
 app.post('/api/invites',(req,res)=>{owner(req.user);const mail=email(req.body.email),role=text(req.body.role);if(!roles.includes(role)||role==='owner')fail(400,'Select an employee role.');if(store.list('users').some(x=>x.email===mail)||store.list('invites').some(x=>x.email===mail&&x.status==='pending'))fail(409,'This employee is already invited.');const r=store.add('invites',{email:mail,role,status:'pending',ownerId:req.user.id});store.log(req.user.id,'Created employee invitation',r.id);res.json(r);});
 app.patch('/api/users/:id',async(req,res)=>{owner(req.user);const u=store.get('users',req.params.id);if(!u)fail(404,'Employee not found.');if(u.id===req.user.id||u.role==='owner')fail(400,'Owner access cannot be changed here.');const updates={};if(req.body.role!==undefined){if(!roles.includes(req.body.role)||req.body.role==='owner')fail(400,'Invalid role.');updates.role=req.body.role;}if(req.body.disabled!==undefined)updates.disabled=!!req.body.disabled;res.json(viewUser(store.put('users',{...u,...updates})));store.log(req.user.id,'Updated employee access',u.id);});
 const fields={accounts:['name','contact','email','region','website','stage','notes','kind'],tasks:['title','description','status','due','agentId','accountId'],meetings:['title','accountId','startsAt','duration','timezone','attendee','status','brief','notes','currentSystem','pain','impact','decisionMaker','budget','timing','objections','nextStep']};
