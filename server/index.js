@@ -24,6 +24,7 @@ import {agentModel,setAgentModel,modelOptions,modelOptionsFor} from './models.js
 import {agentProfile,agentFile} from './agent-profile.js';
 import {createSupport} from './support.js';
 import {createGatewayControl} from './gateway-control.js';
+import {createServerRestart} from './server-restart.js';
 import {viewUser,sessionUser as realSessionUser,assertLoginUser,previewMiddleware,mountDevUsers} from './dev-preview.js';
 export const root=fileURLToPath(new URL('../',import.meta.url));
 const port=Number(process.env.PORT||4310),host=process.env.HOST||'127.0.0.1';
@@ -33,6 +34,13 @@ if(!local&&(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!p
 const secrets=JSON.parse(readFileSync(resolve(root,'.runtime/secrets.json')));
 const store=openStore(resolve(process.env.ASTRA_DATA_DIR||resolve(root,'.runtime'),'astra.sqlite'));
 const app=express();app.disable('x-powered-by');
+let draining=false,activeWrites=0,httpServer;
+const instanceId=process.env.ASTRA_RESTART_ID||randomBytes(16).toString('hex');
+app.use((req,res,next)=>{
+ if(draining)return res.status(503).json({error:'Astra is restarting. Reconnect shortly.'});
+ if(!['GET','HEAD'].includes(req.method)){activeWrites++;let done=false;const finish=()=>{if(!done){done=true;activeWrites--;}};res.once('finish',finish);res.once('close',finish);}
+ next();
+});
 app.set('trust proxy',!local?1:false);
 app.use((req,res,next)=>{if(req.headers.host!==new URL(origin).host)return res.status(403).json({error:'Unrecognized host.'});next();});
 app.use(helmet({contentSecurityPolicy:process.argv.includes('--production')?{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],fontSrc:["'self'","https://fonts.gstatic.com"],imgSrc:["'self'","data:"],connectSrc:["'self'"],frameAncestors:["'none'"],upgradeInsecureRequests:local?null:[]}}:false}));
@@ -48,10 +56,16 @@ const google=googleClient({clientId:process.env.GOOGLE_CLIENT_ID,clientSecret:pr
 const worker=createWorker({store,root,secrets,gatewayUrl:process.env.OPENCLAW_URL||'http://127.0.0.1:18879'});
 const quotaReader=createQuotaReader({root,store});
 const support=createSupport({store,root,health:worker.health,control:createGatewayControl(root),enabled:local&&!process.env.ASTRA_DATA_DIR});support.start();
+const serverRestart=createServerRestart({root,store,origin,production:process.argv.includes('--production'),enabled:local&&!process.env.ASTRA_DATA_DIR,
+ onDrain(){if(support.busy||activeWrites>1)fail(409,'A local check or another request is in progress. Try restarting again shortly.');draining=true;worker.hold();support.stop();},
+ onResume(){draining=false;worker.release();support.start();},
+ onExit(){httpServer.close(()=>{worker.stop();store.db.close();process.exit(0);});httpServer.closeIdleConnections();}
+});
 const googleReady=()=>!!(process.env.GOOGLE_CLIENT_ID&&process.env.GOOGLE_CLIENT_SECRET&&process.env.OWNER_EMAIL);
 const sessionUser=req=>realSessionUser(store,req);
 app.use(previewMiddleware({store,local}));
 app.get('/api/session',(req,res)=>{res.json({user:req.user?viewUser(req.user):null,actualUser:req.actualUser?viewUser(req.actualUser):null,preview:req.preview,actingAs:!!req.actingAs,localSetup:local,googleReady:googleReady()});});
+app.get('/api/server-instance',(req,res)=>res.json({instanceId}));
 mountDevUsers(app,{store,local});
 app.post('/api/local-login',(req,res)=>{if(!local)fail(403,'Local setup is unavailable.');let u=store.list('users').find(x=>x.local);assertLoginUser(u);if(u&&u.role!=='owner')fail(403,'Local founder account is unavailable.');if(!u)u=store.add('users',{name:'Founder',email:'local@astra.invalid',role:'owner',local:true,disabled:false});req.session.regenerate(e=>{if(e)return res.status(500).json({error:'Could not start session.'});req.session.userId=u.id;res.json(viewUser(u));});});
 app.post('/api/logout',(req,res)=>req.session.destroy(()=>res.json({ok:true})));
@@ -76,6 +90,7 @@ app.get('/api/support',async(req,res)=>{manager(req.user);res.json(await support
 app.post('/api/support/check',async(req,res)=>{manager(req.user);res.json(await support.check());});
 app.post('/api/support/recover',async(req,res)=>{owner(req.user);res.json(await support.recover(req.user.id));});
 app.post('/api/support/atlas/repair',(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your founder workspace before repairing Atlas.');res.json(support.repairAtlas(req.user.id));});
+app.post('/api/support/server/restart',async(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to the founder workspace before restarting Astra.');const restart=await serverRestart.request(req.user.id);res.once('finish',restart.finish);res.once('close',restart.finish);if(res.destroyed)restart.finish();else res.status(202).json(restart.result);});
 app.post('/api/support/autonomous',(req,res)=>{owner(req.user);if(req.actingAs||!local||process.env.ASTRA_DATA_DIR)fail(403,'Autonomous repair is available only in the local founder workspace.');if(typeof req.body.enabled!=='boolean')fail(400,'Choose whether autonomous repair is enabled.');store.set('support:autonomous',req.body.enabled);store.log(req.user.id,req.body.enabled?'Authorized autonomous Patch monitoring and approved repairs for all agents':'Disabled autonomous Patch repairs','support');res.json({enabled:req.body.enabled});});
 app.post('/api/support/settings',(req,res)=>{owner(req.user);if(!local||process.env.ASTRA_DATA_DIR)fail(403,'Automatic recovery is local-only.');if(typeof req.body.autoRecovery!=='boolean')fail(400,'Select an automatic recovery setting.');store.set('support:autoRecovery',req.body.autoRecovery);store.log(req.user.id,req.body.autoRecovery?'Enabled bounded automatic gateway recovery':'Disabled automatic gateway recovery','support');res.json({autoRecovery:req.body.autoRecovery});});
 app.post('/api/support/explain',async(req,res)=>{manager(req.user);res.status(202).json(await support.explain(req.user));});
@@ -144,4 +159,4 @@ app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint not found.'}));
 if(process.argv.includes('--production'))app.use(express.static(resolve(root,'dist')));else{const {createServer}=await import('vite');const vite=await createServer({root,server:{middlewareMode:true},appType:'spa'});app.use(vite.middlewares);}
 app.get('/{*path}',(req,res)=>res.sendFile(resolve(root,'dist/index.html')));
 app.use((e,req,res,next)=>{console.error(`[Astra] ${req.method} ${req.path}: ${e.status||500}`);res.status(e.status||500).json({error:e.status?e.message:'Astra could not complete the request. Check local diagnostics.'});});
-app.listen(port,host,()=>console.log(`Astra Company OS: ${origin} · ${local?'local founder setup':'Google login required'} · no OpenAI API billing`));
+httpServer=app.listen(port,host,()=>console.log(`Astra Company OS: ${origin} · ${local?'local founder setup':'Google login required'} · no OpenAI API billing`));

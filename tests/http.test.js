@@ -29,6 +29,12 @@ test('HTTP authorization and workflow boundaries',async t=>{
    assert.equal((await request('/api/support/autonomous','POST',{enabled:true})).status,403);
    assert.equal(store.setting('support:autonomous',false),false);
   });
+  await t.test('restart requires authentication, correct origin, founder and a live local runtime',async()=>{
+   assert.equal((await request('/api/support/server/restart','POST',{}, {Cookie:''})).status,401);
+   assert.equal((await request('/api/support/server/restart','POST',{}, {Origin:'https://untrusted.invalid'})).status,403);
+   assert.equal((await request('/api/support/server/restart','POST')).status,403);
+   const founder=store.list('users').find(x=>x.local);try{store.put('users',{...founder,role:'sales'});assert.equal((await request('/api/support/server/restart','POST')).status,403);}finally{store.put('users',founder);}
+  });
   let account,draft;
   await t.test('individual agent pause blocks retries after company resume and is reported on incidents',async()=>{
    const founder=store.list('users').find(x=>x.local);
