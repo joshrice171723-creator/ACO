@@ -29,6 +29,15 @@ test('current review contract preserves failing checks and semantic responsibili
  assert.match(instruction,/current checks supersede/);assert.match(instruction,/passing check does not establish missing behavior/);assert.match(instruction,/Never claim you executed checks/);assert.match(instruction,/system owns acquiring/);
 });
 
+test('review gates request only evidence available at their actual stage',()=>{
+ const plan=reviewContract({},manifest({job:{...job,improvementStage:'review'}}));
+ assert.equal(plan.scope,'plan_review');assert.match(plan.instructions,/BEFORE implementation/);assert.match(plan.instructions,/do not reject the plan for their absence/);
+ const build=reviewContract({},manifest({job:{...job,improvementStage:'build'}}));assert.equal(build.scope,'implementation');assert.match(build.instructions,/server applies changes and runs checks after/);
+ const code=reviewContract({},manifest());assert.equal(code.scope,'code_review');assert.match(code.instructions,/Reject failing checks/);
+ const research=reviewContract({},manifest({job:{id:'r',agentId:'ceo',programId:'p',programStage:'review'}}));assert.equal(research.scope,'deliverable_review');assert.match(research.instructions,/Never accept a report in place of required code/);
+ const planning=reviewContract({},manifest({job:{id:'p',agentId:'ceo',programId:'p',programStage:'plan'}}));assert.match(planning.instructions,/Avoid redundant research or review tasks/);
+});
+
 test('missing-source recovery assigns executable ownership, rejects identical evidence and caps retries',()=>{
  const m=manifest(),result={approved:false,blocked:true,requiredSourceFiles:['server/mailbox.js'],blocker:'Need the lookup producer.'};
  const recovery=recoveryForMissingSource({job,result,manifest:m});
