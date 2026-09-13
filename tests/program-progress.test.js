@@ -58,6 +58,12 @@ test('accepted-outcome events require independent acceptance and do not duplicat
  const saved=f.store.get('programs',p.id);f.store.put('programs',{...saved,status:'active',tasks:saved.tasks.map(row=>({...row,status:'review_pending'}))});await schedulePrograms(f.store,f.root);await finish(f,p,{approved:true,summary:'Same accepted revision.'});assert.equal(f.store.list('outcomeEvents').length,1);
 });
 
+test('predeclared recovery fixtures never create accepted business outcomes',async t=>{
+ const f=fixture(t),p=await project(f);const current=f.store.get('programs',p.id);f.store.put('programs',{...current,credit:false,tasks:current.tasks.map(task=>({...task,fixture:true,credit:false}))});
+ await schedulePrograms(f.store,f.root);await finish(f,p,{summary:'Fixture control observation',deliverable:'A predeclared fixture only.',evidence:['Fixture']});
+ await schedulePrograms(f.store,f.root);await finish(f,p,{approved:true,summary:'Fixture control reviewed.'});assert.equal(f.store.list('outcomeEvents').length,0);
+});
+
 test('human effort measurements are founder-reported, bounded and restricted to the owning founder',async t=>{
  const f=fixture(t),p=createProgram(f.store,f.owner,{title:'Synthetic effort',brief:'Measure a review without inventing savings.',requestId:'synthetic-effort'}),other=f.store.add('users',{role:'owner'}),employee=f.store.add('users',{role:'sales'});
  const app=express();app.use(express.json());app.use((req,res,next)=>{req.user=f.store.get('users',req.headers['x-user']);req.actingAs=req.headers['x-acting']==='true';next();});app.use(programsRouter({store:f.store}));app.use((e,req,res,next)=>res.status(e.status||500).json({error:e.message}));

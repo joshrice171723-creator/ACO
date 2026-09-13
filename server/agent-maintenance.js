@@ -61,7 +61,7 @@ export function createMaintenance({root,store,checkPolicy,inspectAll=()=>inspect
   for(const job of store.list('jobs').filter(j=>j.status==='blocked'&&retryEligible(j))){
    // This is the exact worker failure emitted when the isolated advisory bootstrap
    // changed. CEO advisory jobs have no tools or external-action lane.
-   if(!/^CEO advisory bootstrap changed\. Review isolation before retrying\.$/.test(job.error||''))continue;
+   if(!/^(?:CEO|Atlas) advisory bootstrap changed\. Review isolation before retrying\.$/.test(job.error||''))continue;
    const signature=JSON.stringify([job.id,job.finishedAt||job.updatedAt||null,job.error]);
    const key='support:autoRetry:'+job.id,attempt=store.setting(key,null);
    if(attempt?.signature===signature)continue;

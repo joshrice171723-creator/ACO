@@ -17,7 +17,7 @@ test('employee request enters standing engineering workflow once and reports ver
   assert.equal(employeeImprovementProgress(store,handoff).status,'discover');
   const record=store.list('improvements')[0];
   store.put('improvements',{...record,status:'build'});
-  assert.match(employeeImprovementProgress(store,handoff).message,/Atlas approved.*Forge/);
+  assert.match(employeeImprovementProgress(store,handoff).message,/CEO approved.*Forge/);
   store.put('improvements',{...record,status:'ready'});
   assert.match(employeeImprovementProgress(store,handoff).message,/not live yet/);
   assert.equal(employeeImprovementProgress(store,{...handoff,ownerId:'different-user'}),null);
