@@ -45,6 +45,8 @@ test('builder snapshots prioritize local dependencies without granting writes to
  writeFileSync(join(root,'server/clinic-enrichment.js'),"export {save as verify} from './store.js';\n");
  writeFileSync(join(root,'server/store.js'),'export const save="SYNTHETIC COMMITTED CONTRACT";\n');
  writeFileSync(join(root,'server/conversations.js'),'export const history="SYNTHETIC REQUESTED CONTRACT";\n');
+ writeFileSync(join(root,'server/aaa-unrelated-large.js'),'export const noise="'+('x'.repeat(60000))+'";\n');
+ writeFileSync(join(root,'server/zzz-oversized.js'),'export const oversized="'+('x'.repeat(91000))+'";\n');
  writeFileSync(join(root,'private-settings.json'),'SYNTHETIC EXCLUDED CONFIG');
  writeFileSync(join(root,'tests/sales.test.js'),"import '../server/sales.js';\n");
  for(let i=0;i<30;i++)writeFileSync(join(root,`server/sales-noise-${i}.js`),'export const noise=true;\n');
@@ -54,13 +56,20 @@ test('builder snapshots prioritize local dependencies without granting writes to
  assert.deepEqual(snapshot.files.slice(0,2).map(f=>f.path),['server/sales.js','tests/sales.test.js']);
  const contract=snapshot.files.find(f=>f.path==='server/store.js');assert.ok(contract);assert.equal(contract.readOnly,true);assert.match(contract.content,/SYNTHETIC COMMITTED CONTRACT/);
  assert.ok(snapshot.files.some(f=>f.path==='server/clinic-enrichment.js'));assert.equal(snapshot.permittedFiles.includes('server/store.js'),false);assert.equal(editable('server/store.js'),false);
- assert.doesNotMatch(JSON.stringify(snapshot),/UNCOMMITTED CONTRACT|SYNTHETIC EXCLUDED CONFIG/);assert.ok(snapshot.files.length<=24);assert.ok(snapshot.files.reduce((n,f)=>n+f.content.length,0)<=90000);
+ assert.equal(snapshot.files.some(f=>f.path==='server/aaa-unrelated-large.js'),false);assert.doesNotMatch(JSON.stringify(snapshot),/UNCOMMITTED CONTRACT|SYNTHETIC EXCLUDED CONFIG/);assert.ok(snapshot.files.length<=24);const targetedCharacters=snapshot.files.reduce((n,f)=>n+f.content.length,0);assert.ok(targetedCharacters<=90000);
+ const discovery=await sourceSnapshot(root,[],'astra','');const discoveryCharacters=discovery.files.reduce((n,f)=>n+f.content.length,0);assert.ok(discovery.files.some(f=>f.path==='server/aaa-unrelated-large.js'));assert.ok(discoveryCharacters-targetedCharacters>=60000);
+ const oversized=await sourceSnapshot(root,['server/zzz-oversized.js'],'astra','oversized');assert.deepEqual(oversized.unavailablePriorityFiles,['server/zzz-oversized.js']);assert.ok(oversized.files.length>0);assert.match(oversized.coverage,/fallback|budget/i);
  assert.deepEqual(snapshot.omittedDependencies,[]);
  const record=store.add('improvements',{ownerId:owner.id,projectId:'astra',title:'Synthetic retry',status:'build',history:[],plan:{files:['server/sales.js','tests/sales.test.js']}});
  const job=store.add('jobs',{ownerId:owner.id,agentId:'builder',status:'queued',improvementId:record.id,improvementStage:'build',output:JSON.stringify({blocked:true,blocker:'Need server/conversations.js and server/store.js.',requiredSourceFiles:['private-settings.json','../../private-settings.json']})});store.put('improvements',{...record,jobId:job.id});
  const retry=await improvementContext(store,root,job);
  assert.ok(retry.data.source.files.some(f=>f.path==='server/conversations.js'&&f.readOnly));assert.doesNotMatch(JSON.stringify(retry.data.source),/SYNTHETIC EXCLUDED CONFIG/);assert.deepEqual(retry.data.execution.approvedFiles,record.plan.files);
  const fenced=await improvementContext(store,root,{...job,output:'```json\n'+job.output+'\n```'});assert.deepEqual(fenced.data.source.files.map(f=>f.path),retry.data.source.files.map(f=>f.path));
+});
+
+test('missing priority source reports the gap and falls back to committed discovery',async t=>{
+ const {root,meta}=fixture(t);const snapshot=await sourceSnapshot(projectRoot(root,'meta-clinic',{configuredRoot:meta}),['apps/web/src/missing.ts'],'meta-clinic','missing source');
+ assert.deepEqual(snapshot.unavailablePriorityFiles,['apps/web/src/missing.ts']);assert.ok(snapshot.files.some(file=>file.path==='apps/web/src/example.ts'));assert.match(snapshot.coverage,/unavailable|fallback/i);
 });
 test('project selection is persisted and cannot be changed by follow-up text',t=>{
  const {store,owner}=fixture(t);const job=createJob(store,owner,{agentId:'product',prompt:'Review synthetic product',projectId:'meta-clinic'});

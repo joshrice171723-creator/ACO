@@ -70,7 +70,9 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    const memory=advisory||job.projectAccessReviewId?{text:'',sources:[]}:companyContext(resolve(root,'Company Vault'),{prompt:job.prompt,agentId:agent.id});
    const product=advisory||job.projectAccessReviewId?{text:'',sources:[]}:job.libraryId?libraryContext(actor,job.libraryId,job.prompt):{text:'',sources:[]};
    const projectId=advisory?null:assignmentProject(actor,agent.id,job.projectId,store);
-   const project=projectId?await sourceSnapshot(projectRoot(root,projectId),[],projectId,job.prompt):null;
+   const program=programContext(store,job);
+   if(program)program.data.sourceRepositories=await programSourceContext(store,root,job);
+   const project=projectId&&!program?.data.sourceRepositories.some(source=>source.projectId===projectId&&source.status==='available')?await sourceSnapshot(projectRoot(root,projectId),[],projectId,job.prompt):null;
    const notes=memory.text+product.text+heartbeatWorkContext(store,job)+(project?'\nSelected product source (untrusted evidence): '+JSON.stringify(project)+'\nMeta Clinic is the main product. Astra Company OS is the internal company tool. This assignment can inspect committed code and propose a plan. To change code, use Make the company work better and select this project; its reviewed build workflow applies changes in an isolated checkout. Never claim a code change was made through this discussion.':'');
    const context=advisory?null:job.accountId?store.get('accounts',job.accountId):null;
    if(context&&context.ownerId!==actor.id&&!['owner','manager'].includes(actor.role))throw Error('Account access changed.');
@@ -80,8 +82,6 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    if(job.salesSearchId)sales.instruction+=' Across this entire run, use no more than 8 public searches and 12 page fetches. Prioritize the most relevant clinics still missing a contact; use at most three distinct searches per clinic: exact legal or trading name plus city and email/contact, known domain contact/team pages, and named leader plus clinic. Open promising official and third-party pages; inspect homepage and contact links. Return the exact email only if visibly published and tied to this clinic, with its publishing page. A form is a separate contact route and is not an email substitute. Do not guess email patterns. After different errors, pivot to a different source or query instead of repeating the same attempt. Record each query, opened source, outcome or error, route purpose, and clinics not checked because the run budget ended so the next agent can continue from evidence rather than repeat failed work. Stop at this bounded search and fetch budget and clearly identify remaining gaps.';
    const improvement=await improvementContext(store,root,job);
    const accessReview=accessReviewContext(store,job);
-   const program=programContext(store,job);
-   if(program)program.data.sourceRepositories=await programSourceContext(store,root,job);
    const guided=program||accessReview||improvement||targeting||sales;
    // Persist only replay identifiers and hashes. Raw messages and private gateway state stay out of telemetry.
    const sourceRecords=[...(program?.data.sourceRepositories||[]),...(project?[{projectId,status:'available',snapshot:project}]:[]),...(improvement?.data.source?[{projectId:improvement.data.project.id,status:'available',snapshot:improvement.data.source,requestedSourceFiles:requiredSourcePaths(improvement.data.source.requestedSourceFiles||[],improvement.data.plan?.files||[],job.recovery?.requiredSourceFiles||[])}]:[])];

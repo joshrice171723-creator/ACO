@@ -39,18 +39,21 @@ export async function sourceSnapshot(root,priority=[],projectId='astra',query=''
  const words=[...new Set(query.toLowerCase().match(/[a-z]{4,}/g)||[])];
  const score=path=>(priority.includes(path)?10000:0)+words.filter(word=>path.toLowerCase().includes(word)).length;
  let budget=90000;const sources=[],seen=new Set(),dependencies=new Set();
- const planned=priority.filter(path=>available.has(path)),relatedQueue=[],remaining=[...available].sort((a,b)=>score(b)-score(a));
- while(planned.length||relatedQueue.length||remaining.length){
+ const requested=[...new Set(priority.filter(path=>typeof path==='string'))],planned=requested.filter(path=>available.has(path)),unavailablePriorityFiles=requested.filter(path=>!available.has(path)),relatedQueue=[],remaining=[...available].sort((a,b)=>score(b)-score(a));let targeted=planned.length>0;
+ while(planned.length||relatedQueue.length||(!targeted&&remaining.length)){
   if(sources.length>=24||budget<1000)break;
   const path=planned.length?planned.shift():relatedQueue.length?relatedQueue.shift():remaining.shift();if(seen.has(path))continue;seen.add(path);
-  const content=await command(root,'git',['show',`${base}:${path}`]);if(content.length>budget)continue;
+  const content=await command(root,'git',['show',`${base}:${path}`]);if(content.length>budget){if(requested.includes(path)&&!unavailablePriorityFiles.includes(path))unavailablePriorityFiles.push(path);if(targeted&&!planned.length&&!relatedQueue.length&&!sources.length)targeted=false;continue;}
   budget-=content.length;sources.push({path,content,readOnly:!editable(path,projectId)});
   const related=localDependencies(path,content,available);related.forEach(file=>dependencies.add(file));relatedQueue.push(...related.filter(file=>!seen.has(file)));
  }
  const instructions=[];
  for(const path of tracked.filter(p=>(p==='AGENTS.md'||p.endsWith('/AGENTS.md'))&&sources.some(f=>p==='AGENTS.md'||f.path.startsWith(p.slice(0,-9))))){instructions.push({path,content:await command(root,'git',['show',`${base}:${path}`])});}
  const productContext=projectId==='meta-clinic'?metaClinicProductContext({configuredRoot:root}):null;
- return {project:projectInfo(projectId),base,permittedFiles:files,files:sources,instructions,productContext,omittedDependencies:[...dependencies].filter(path=>!sources.some(file=>file.path===path)),coverage:'Committed source only. Planned files and their local source dependencies are prioritized within 24 files and 90,000 characters. Files marked readOnly provide contracts, not permission to edit. Files omitted from this bounded snapshot have not been inspected.'};
+ for(const path of requested)if(!sources.some(file=>file.path===path)&&!unavailablePriorityFiles.includes(path))unavailablePriorityFiles.push(path);
+ const requestedLoaded=requested.some(path=>sources.some(file=>file.path===path));
+ const coverage=requestedLoaded?'Committed source only. Requested source files and their local source dependencies are prioritized within 24 files and 90,000 characters; required paths omitted by availability or snapshot limits are listed separately, and unrelated repository files are omitted. Files marked readOnly provide contracts, not permission to edit.':unavailablePriorityFiles.length?'Committed source only. Requested source files were unavailable or exceeded the snapshot budget, so this is a bounded discovery fallback from other permitted committed files. The unavailable requests are recorded separately; no requested source was inspected.':'Committed source only. Planned files and their local source dependencies are prioritized within 24 files and 90,000 characters. Files marked readOnly provide contracts, not permission to edit. Files omitted from this bounded snapshot have not been inspected.';
+ return {project:projectInfo(projectId),base,permittedFiles:files,files:sources,instructions,productContext,unavailablePriorityFiles,omittedDependencies:[...dependencies].filter(path=>!sources.some(file=>file.path===path)),coverage};
 }
 export async function prepareEngineering(root,id,signal,projectId='astra'){
  if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid engineering case.');
