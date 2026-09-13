@@ -21,7 +21,9 @@ test('usage retains retry attempts and enforces employee, period and agent bound
  s.add('aiRuns',{ownerId:'b',agentId:'sales',title:'Private fixture',status:'completed',startedAt:'2026-09-10T10:00:00Z',tokens:normalizeTokens({total_tokens:999})});
  const personal=usageReport(s,{id:'a',role:'sales'},{days:'all'});assert.equal(personal.summary.runs,2);assert.equal(personal.summary.tokens.total,19);assert.ok(!JSON.stringify(personal).includes('Private fixture'));
  const company=usageReport(s,{id:'boss',role:'owner'},{days:'all'});assert.equal(company.summary.runs,3);assert.equal(company.summary.tokens.total,1018);
+ const windows=usageReport(s,{id:'boss',role:'owner'},{days:'all',at:Date.parse('2026-09-10T12:00:00Z')});assert.equal(windows.periods.last24Hours.tokens.total,1018);assert.equal(windows.periods.last30Days.tokens.total,1018);
  assert.equal(usageReport(s,{id:'a',role:'sales'},{days:'all',agentId:'sales'}).summary.runs,0);
+ assert.equal(usageReport(s,{id:'a',role:'sales'},{days:'1',at:Date.parse('2030-01-01')}).summary.runs,0);
  assert.equal(usageReport(s,{id:'a',role:'sales'},{days:'7',at:Date.parse('2030-01-01')}).summary.runs,0);
  assert.throws(()=>usageReport(s,{id:'a',role:'sales'},{days:'bad'}),{status:400});
  }finally{s.db.close();}
