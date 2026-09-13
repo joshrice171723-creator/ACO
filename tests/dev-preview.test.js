@@ -7,6 +7,7 @@ import {openStore} from '../server/store.js';
 import {roles,team,canOwn,canUse} from '../server/team.js';
 import {fail} from '../server/policy.js';
 import {agentProfile} from '../server/agent-profile.js';
+import {heartbeatSummary} from '../server/heartbeats.js';
 import {previewMiddleware,mountDevUsers,viewUser,sessionUser,assertLoginUser} from '../server/dev-preview.js';
 
 const source=readFileSync(new URL('../server/index.js',import.meta.url),'utf8');
@@ -26,7 +27,7 @@ async function fixture(t,{local=true}={}){
   req.session=sessions.get(key);next();
  });
  app.use(previewMiddleware({store,local}));
- const context={app,store,local,viewUser,assertLoginUser,sessionUser:req=>sessionUser(store,req),fail,team,canOwn,canUse,agentProfile,
+ const context={app,store,local,viewUser,assertLoginUser,sessionUser:req=>sessionUser(store,req),fail,team,canOwn,canUse,agentProfile,heartbeatSummary,
   root:'/nonexistent-synthetic-astra-fixture',googleReady:()=>true,agentModel:()=>'',modelOptionsFor:()=>[],modelOptions:[],worker:{health:async()=>({})},
   process:{env:{OWNER_EMAIL:founder.email}},google:{exchange:async()=>{exchanges++;return {profile:{email:sales.email,name:'Synthetic Sales'},tokens:{}};},load:()=>null,save:()=>{saves++;}}};
  for(const prefix of ["app.get('/api/session'","app.post('/api/local-login'","app.post('/api/logout'","app.use('/api',(req,res,next)=>{if(!req.actualUser)","app.get('/api/overview'","app.get('/api/agents/:id/profile'"]){

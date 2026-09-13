@@ -15,6 +15,7 @@ import {discussionContext} from './conversations.js';
 import {assertAtlasAdvisoryRuntime,canRunHandoff,handoffAdvisoryContext,isAtlasHandoffJob} from './handoffs.js';
 import {scheduleImprovements,improvementContext,finishImprovement} from './improvements.js';
 import {employeeRequestInstruction,recordEmployeeImprovement} from './employee-improvements.js';
+import {scheduleHeartbeats,canRunHeartbeat} from './heartbeats.js';
 export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=lookupClinics}){
  let busy=false,controller=null,suspended=false;let timer;
  // Interrupted jobs are never silently replayed after a restart.
@@ -22,8 +23,9 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
  for(const j of store.list('jobs').filter(x=>x.status==='running'))store.put('jobs',{...j,status:'interrupted',error:'Server restarted during this run. Review before retrying.'});
  for(const d of store.list('emails').filter(x=>x.status==='sending'))store.put('emails',{...d,status:'delivery_unknown',error:'Delivery may have occurred before restart. Check Sent mail before retrying.'});
  async function health(){try{const r=await fetch(gatewayUrl+'/v1/models',{headers:{Authorization:`Bearer ${secrets.gateway}`},signal:AbortSignal.timeout(3000)});return {online:r.ok,status:r.ok?'Gateway connected':'Gateway authentication failed',billing:'ChatGPT/Codex subscription',quota:null};}catch{return {online:false,status:'Gateway offline',billing:'ChatGPT/Codex subscription',quota:null};}}
- async function tick(){if(suspended||busy||store.setting('paused',false))return;scheduleImprovements(store);const job=store.list('jobs').find(j=>j.status==='queued'&&!store.setting(`paused:${j.agentId}`,false));if(!job)return;
+ async function tick(){if(suspended||busy||store.setting('paused',false))return;scheduleHeartbeats(store);scheduleImprovements(store);const job=store.list('jobs').find(j=>j.status==='queued'&&!store.setting(`paused:${j.agentId}`,false));if(!job)return;
   const actor=store.get('users',job.ownerId),agent=team.find(a=>a.id===job.agentId);
+  if(!canRunHeartbeat(store,job,actor)){store.put('jobs',{...job,status:'cancelled',error:'Heartbeat authorization changed before this run started.'});return;}
   if(!actor||actor.disabled||!agent||!canRunHandoff(store,actor,agent,job)){store.put('jobs',{...job,status:'blocked',error:'Employee or agent authorization changed.'});return;}
   if(store.setting(`paused:${agent.id}`,false))return;
   busy=true;controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),300000);

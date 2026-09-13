@@ -9,6 +9,7 @@ import {fail,owned,owner,manager,text,email,sendable} from '../server/policy.js'
 import {previewMiddleware,mountDevUsers,viewUser} from '../server/dev-preview.js';
 import {salesRouter} from '../server/sales.js';
 import {targetingRouter} from '../server/targeting.js';
+import {heartbeatSummary} from '../server/heartbeats.js';
 
 const source=readFileSync(new URL('../server/index.js',import.meta.url),'utf8');
 function line(prefix){const start=source.indexOf(prefix);assert.ok(start>=0,prefix);return source.slice(start,source.indexOf('\n',start));}
@@ -22,7 +23,7 @@ async function fixture(t,{local=true}={}){
  app.use(previewMiddleware({store,local}));
  mountDevUsers(app,{store,local});
  app.get('/api/session',(req,res)=>res.json({user:req.user,actualUser:req.actualUser,preview:req.preview,actingAs:req.actingAs,principal:req.session.userId}));
- const context={app,store,now,fail,owned,owner,manager,text,email,sendable,viewUser,team,canOwn,canUse,
+ const context={app,store,now,fail,owned,owner,manager,text,email,sendable,viewUser,team,canOwn,canUse,heartbeatSummary,
   agentModel:()=>'',modelOptionsFor:()=>[],modelOptions:[],worker:{health:async()=>({})},
   google:{load:id=>{mailCalls.push(['load',id]);return {email:'lou@example.invalid'};},send:async(id)=>{mailCalls.push(['send',id]);return {id:'synthetic-mail',threadId:'synthetic-thread'};},request:async(id)=>{mailCalls.push(['request',id]);return {messages:[]};}}};
  // Use production business handlers with in-memory records and synthetic Google

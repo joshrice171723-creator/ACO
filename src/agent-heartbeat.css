@@ -1,0 +1,16 @@
+.heartbeat-panel { margin: 20px 0; padding: 20px; border: 1px solid var(--border, #dce2de); border-radius: 12px; }
+.heartbeat-panel h2 { margin: 0; }
+.heartbeat-panel .heartbeat-instructions { white-space: pre-wrap; overflow-wrap: anywhere; }
+.heartbeat-panel form { display: grid; gap: 14px; margin-bottom: 16px; }
+.heartbeat-panel label { display: grid; gap: 6px; }
+.heartbeat-panel textarea, .heartbeat-panel input { box-sizing: border-box; width: 100%; font: inherit; padding: 10px; border: 1px solid var(--border, #dce2de); border-radius: 6px; }
+.heartbeat-panel input { max-width: 220px; }
+.heartbeat-panel .profile-controls { flex-wrap: wrap; margin-bottom: 12px; }
+.heartbeat-panel .usage-totals { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.heartbeat-panel .usage-totals dd { font-size: 16px; overflow-wrap: anywhere; }
+.heartbeat-link { display: flex; align-items: center; gap: 8px; padding: 12px 0; margin-top: auto; color: inherit; text-decoration: none; border-top: 1px solid var(--border, #dce2de); font-weight: 600; }
+.heartbeat-link svg { color: #7b8380; flex-shrink: 0; }
+.heartbeat-link.is-active svg { color: #dc3545; }
+.heartbeat-link small { margin-left: auto; font-weight: 400; }
+.heartbeat-link:hover span { text-decoration: underline; }
+.heartbeat-link:focus-visible { outline: 2px solid #dc3545; outline-offset: 3px; border-radius: 4px; }
