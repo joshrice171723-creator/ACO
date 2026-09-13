@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Search,MapPin,ExternalLink,Check,ChevronDown} from 'lucide-react';
 import './sales.css';
+import NovaWorkbook from './NovaWorkbook.jsx';
 
 
 const date=v=>v?new Date(v).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
@@ -32,6 +33,7 @@ export default function ClinicDiscovery({api,preview,paused,founder,accounts,onC
   </form>
   {error&&<p className="alert" role="alert">{error} <button className="text-button" onClick={()=>refresh().catch(e=>setError(e.message))}>Try loading again</button></p>}{notice&&<p className="sales-notice" role="status">{notice}</p>}
   {!data&&!error&&<p role="status">Loading your clinic searches…</p>}
+  {data&&<NovaWorkbook searches={searches} candidates={candidates} selectedId={searchId} paused={paused} onSelect={id=>{setSearchId(id);setFilter('all');setQuery('');}} onOpenJob={onOpenJob}/>}
   <section className="clinic-review" aria-label="Clinic review queue"><div className="sales-intro"><div><h2>Clinics to review</h2><p>Approve a clinic to add it to your sales accounts. Approval does not send an email.</p></div><span className="badge">{candidates.filter(c=>c.status==='pending').length} awaiting review</span></div>
    <div className="sales-fields"><label className="field"><span>Search</span><select value={searchId} onChange={e=>setSearchId(e.target.value)}><option value="">All searches</option>{[...searches].reverse().map(s=><option key={s.id} value={s.id}>{s.area} · {date(s.createdAt)} · {s.status}</option>)}</select></label><label className="field"><span>Show</span><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="pending">Awaiting review</option><option value="approved">Approved</option><option value="dismissed">Dismissed</option><option value="all">All findings</option></select></label><label className="field"><span>Find in results</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Clinic, location, or contact"/></label></div>
    {selectedSearch&&<div className="search-progress"><strong>{selectedSearch.area}</strong><span className="badge">{selectedSearch.status}</span><p>{selectedSearch.summary||(['queued','running'].includes(selectedSearch.status)?'Nova is preparing these findings. This list updates automatically.':'Open the research report for details.')}</p>{selectedSearch.error&&<p role="alert">{selectedSearch.error}</p>}<button className="text-button" onClick={()=>onOpenJob(selectedSearch.jobId)}>View research report</button></div>}
