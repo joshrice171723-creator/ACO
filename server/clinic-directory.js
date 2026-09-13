@@ -17,27 +17,33 @@ export function clinicFromNpi(row,description){
 }
 export async function lookupClinics(input,{signal,fetcher=fetch,enricher=enrichClinicContacts,publicSearch}={}){
  const location=directoryArea(input),clinics=[],seen=new Set(),queries=[];
- const searches=[...new Set(input.clinicTypes.map(t=>taxonomy[t]||t))].slice(0,10);
+ const categories=[...new Set(input.clinicTypes)].slice(0,10).map(t=>({descriptions:['Primary care','Direct primary care'].includes(t)?['Primary Care','Family Medicine','Internal Medicine']:[taxonomy[t]||t],buckets:[],matches:[]}));
+ // Search every selected type before adding related specialties to primary care.
+ const searches=[...new Set([...categories.map(group=>group.descriptions[0]),...categories.flatMap(group=>group.descriptions.slice(1))])].slice(0,10);
  const warnings=[];
  for(const description of searches){
-  if(clinics.length>=input.limit)break;
   const query=new URL('https://npiregistry.cms.hhs.gov/api/');
-  query.search=new URLSearchParams({version:'2.1',enumeration_type:'NPI-2',country_code:'US',address_purpose:'LOCATION',taxonomy_description:description,limit:String(Math.max(1,Math.ceil(input.limit/searches.length))),...location});
+  query.search=new URLSearchParams({version:'2.1',enumeration_type:'NPI-2',country_code:'US',address_purpose:'LOCATION',taxonomy_description:description,limit:String(Math.min(200,Math.max(1,input.limit))),...location});
   const response=await fetcher(query,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000),redirect:'error',headers:{Accept:'application/json'}});
   if(!response.ok)throw Error(`Public clinic directory unavailable (${response.status}). Try again later; no paid search fallback is used.`);
   const raw=await response.text();if(raw.length>2000000)throw Error('Directory response exceeded the safe size limit. Narrow the search.');
   let result;try{result=JSON.parse(raw);}catch{throw Error('The public directory returned an unreadable response. Try again later.');}
   if(result.Errors)throw Error('The directory could not match this search. Try a different clinic type or narrower area.');
   queries.push(query.href);
+  const matches=[];
   for(const row of result.results||[]){
    if(row.enumeration_type!=='NPI-2'||row.basic?.status!=='A'||!/^[0-9]{10}$/.test(String(row.number)))continue;
    const address=row.addresses?.find(a=>a.address_purpose==='LOCATION'&&a.country_code==='US');if(!address||!row.basic.organization_name||seen.has(row.number))continue;
    if(location.postal_code&&!address.postal_code?.startsWith(location.postal_code)||location.state&&address.state!==location.state||location.city&&address.city?.toLowerCase()!==location.city.toLowerCase())continue;
    seen.add(row.number);
-   const clinic=clinicFromNpi(row,description);if(clinic)clinics.push(clinic);
-   if(clinics.length>=input.limit)break;
+   const clinic=clinicFromNpi(row,description);if(clinic)matches.push(clinic);
   }
+  categories.find(group=>group.descriptions.includes(description)).buckets.push(matches);
  }
+ for(const group of categories)while(group.buckets.some(bucket=>bucket.length))for(const bucket of group.buckets)if(bucket.length)group.matches.push(bucket.shift());
+ // Give each selected category a turn, then use any spare places from others.
+ // A full first category must not hide family practices or other selected types.
+ while(clinics.length<input.limit&&categories.some(group=>group.matches.length))for(const group of categories){if(clinics.length>=input.limit)break;if(group.matches.length)clinics.push(group.matches.shift());}
  if(input.areaType==='zip'&&input.radiusMiles)warnings.push('Only the exact ZIP was searched; the requested radius is not supported by this source.');
  const enriched=clinics.length?await enricher(clinics,{signal,fetcher,publicSearch}):clinics,websites=enriched.filter(c=>c.websiteStatus==='verified').length,emails=enriched.filter(c=>c.email&&(/^(?:published_|third_party_published|parent_organization_published)/.test(c.emailStatus))).length,leaders=enriched.filter(c=>c.contactName).length;
  return {clinics:enriched,queries,summary:`Public Centers for Medicare & Medicaid Services (CMS) organization-directory seed: ${clinics.length} records. Contact research found ${websites} verified clinic websites, ${emails} published business emails and ${leaders} authorized officials. ZIP code searches cover the exact ZIP code; city and state searches cover the named area. This is a bounded, incomplete list, not every clinic. Registry taxonomy does not establish an exact service match; med spas and cash-only clinics may be missing. Missing emails remain missing rather than being guessed. ${warnings.join(' ')}`};

@@ -2,10 +2,10 @@ import {isIP} from 'node:net';
 import {lookup as resolveHost} from 'node:dns/promises';
 
 const SEARCH_URL='https://html.duckduckgo.com/html/';
-const THIRD_PARTY_HOSTS=['npiregistry.cms.hhs.gov','npi-lookup.org','npino.com','medicarelist.com','healthgrades.com','vitals.com','doximity.com','linkedin.com','facebook.com','instagram.com','yelp.com','mapquest.com','yellowpages.com','zoominfo.com','rocketreach.co','mightycause.com','guidestar.org','charitynavigator.org','candid.org'];
+const THIRD_PARTY_HOSTS=['npiregistry.cms.hhs.gov','npi-lookup.org','npino.com','npiprofile.com','opennpi.com','npidb.org','npir.org','npirecord.com','nationalprovider.org','medicarelist.com','webmd.com','healthgrades.com','vitals.com','doximity.com','linkedin.com','facebook.com','instagram.com','yelp.com','mapquest.com','yellowpages.com','zoominfo.com','rocketreach.co','mightycause.com','guidestar.org','charitynavigator.org','candid.org'];
 const ROLE_INBOXES=new Set(['admin','appointments','business','care','clinic','contact','director','frontdesk','hello','info','manager','marketing','office','outreach','sales','support']);
 const PAGE_WORDS=/(?:^|\/)(?:about(?:-us)?|contact(?:-us)?|connect|reach-us|inquir(?:y|ies)|leadership|management|(?:our-|meet-our-)?(?:team|providers?)|staff|careers|privacy(?:-policy)?|accessibility|press|news|locations?)(?:\/|\.|$)/i;
-const CORPORATE_WORDS=new Set(['a','an','and','at','clinic','clinics','company','complete','corporation','health','healthcare','inc','incorporated','llc','llp','medical','of','the']);
+const CORPORATE_WORDS=new Set(['a','an','and','at','clinic','clinics','company','complete','corporation','health','healthcare','inc','incorporated','llc','llp','pllc','medical','of','the']);
 
 const decodeHtml=value=>String(value||'').replace(/&amp;/gi,'&').replace(/&#x27;|&#39;|&rsquo;|&lsquo;/gi,"'").replace(/&mdash;/gi,'—').replace(/&ndash;/gi,'–').replace(/&nbsp;/gi,' ').replace(/&quot;/gi,'"').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>');
 const textOf=html=>decodeHtml(String(html||'').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')).trim();
@@ -122,8 +122,8 @@ async function searchPublicWeb(queryText,options){
 const pageIdentifiesClinic=(clinic,pageText)=>nameMatches(clinic,pageText)||(!!clinic.contactName&&normalized(pageText).includes(normalized(clinic.contactName))&&(addressMatches(clinic.address,pageText)||phoneMatches(clinic,pageText)));
 function officialClinicPage(clinic,page){
  const known=publicUrl(clinic.website),host=page.url.hostname.replace(/^www\./,''),plain=textOf(page.html);
- if(known&&clinic.websiteStatus==='verified'&&host===known.hostname.replace(/^www\./,''))return true;
  if(thirdPartyHost(page.url.hostname))return false;
+ if(known&&clinic.websiteStatus==='verified'&&host===known.hostname.replace(/^www\./,''))return true;
  const title=textOf(page.html.match(/<(?:title|h1)\b[^>]*>([\s\S]*?)<\/(?:title|h1)>/i)?.[1]||'');
  return nameMatches(clinic,title)&&(addressMatches(clinic.address,plain)||phoneMatches(clinic,plain));
 }
@@ -203,7 +203,8 @@ async function findParentEmail(clinic,pages,options){
 }
 
 export async function enrichClinicContact(clinic,{signal,fetcher=fetch,resolver=resolveHost,publicSearch}={}){
- const base={...clinic,website:clinic.website||'',email:clinic.email||'',websiteStatus:clinic.website?'verified':'not_found',emailStatus:clinic.emailStatus||'not_found',contactFormUrl:clinic.contactFormUrl||'',contactRoute:'none',enrichmentStatus:'completed'};
+ const priorWebsite=publicUrl(clinic.website),keepPrior=clinic.websiteStatus==='verified'&&priorWebsite&&!thirdPartyHost(priorWebsite.hostname);
+ const base={...clinic,website:keepPrior?clinic.website:'',email:clinic.email||'',websiteStatus:keepPrior?'verified':'not_found',emailStatus:clinic.emailStatus||'not_found',contactFormUrl:clinic.contactFormUrl||'',contactRoute:'none',enrichmentStatus:'completed'};
  const researchTrace=[];
  try{
   const options={signal,fetcher,resolver,publicSearch},addressParts=String(clinic.address||'').split(',').map(part=>part.trim()).filter(Boolean),cityState=addressParts.length>=3?addressParts.slice(-3,-1).join(' '):clinic.address;
@@ -212,6 +213,7 @@ export async function enrichClinicContact(clinic,{signal,fetcher=fetch,resolver=
   const verifyCandidate=async candidate=>{
    try{
     const page=await fetchText(candidate,{signal,fetcher,resolver}),pages=[page];let plain=textOf(page.html),name=nameMatches(clinic,plain),address=addressMatches(clinic.address,plain),phone=phoneMatches(clinic,plain);
+    if(thirdPartyHost(page.url.hostname)){researchTrace.push({kind:'identity',url:page.url.href,status:'third_party',reason:'A directory profile is not the clinic website.'});return null;}
     if(name&&!address&&!phone){const corroborating=extractLinks(page.html,page.url).find(url=>url.origin===page.url.origin&&/(?:about|contact|location)/i.test(url.pathname));if(corroborating)try{pages.push(await fetchText(corroborating,{signal,fetcher,resolver}));plain=pages.map(item=>textOf(item.html)).join(' ');address=addressMatches(clinic.address,plain);phone=phoneMatches(clinic,plain);}catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}}
     if((name&&(address||phone))||(address&&phone)){researchTrace.push({kind:'identity',url:page.url.href,status:'verified',nameMatch:name,addressMatch:address,phoneMatch:phone});return {...page,pages};}
    }catch(error){if(signal?.aborted)throw error;researchTrace.push({kind:'page',url:String(candidate),status:'unavailable',error:String(error.message).slice(0,300)});}
@@ -221,7 +223,8 @@ export async function enrichClinicContact(clinic,{signal,fetcher=fetch,resolver=
   if(!verified)candidates=await search(`"${clinic.name}" ${cityState} ${clinic.phone||''}`.trim());
   for(const candidate of candidates.filter(url=>!thirdPartyHost(url.hostname)).slice(0,3)){verified=await verifyCandidate(candidate);if(verified)break;}
   if(!verified){
-   const fallback=await search(`"${clinic.name}" ${cityState} contact`.trim());
+   const tradingName=clinic.organizationAliases?.find(name=>normalized(name)!==normalized(clinic.name))||clinic.name.replace(/(?:,?\s+)(?:PLLC|LLC|LLP|INC\.?|PC|P\.?A\.?)$/i,'').trim();
+   const fallback=await search(`"${tradingName}" ${cityState} contact email`.trim());
    const fresh=fallback.filter(url=>!candidates.some(existing=>existing.href===url.href));candidates=[...candidates,...fresh];
    for(const candidate of fresh.filter(url=>!thirdPartyHost(url.hostname)).slice(0,3)){verified=await verifyCandidate(candidate);if(verified)break;}
   }
@@ -249,6 +252,10 @@ export async function enrichClinicContact(clinic,{signal,fetcher=fetch,resolver=
    sources.push({url:parent.relationshipUrl,label:`Clinic's operating organization: ${parent.parent}`},{url:parent.url,label:'Published contact for the parent organization'});
   }
   const result={...base,website:verified?origin+'/':'',websiteStatus:verified?'verified':'not_found',email:best?.email||thirdParty?.email||parent?.email||'',emailStatus:best?.status||(thirdParty?'third_party_published':parent?'parent_organization_published':'not_found'),contactFormUrl,contactFormPurpose,researchTrace,contactRoute:'none',sources:sources.slice(0,10),notes:[clinic.notes,contactFormUrl&&`Published ${contactFormPurpose.replaceAll('_',' ')} form; suitability for vendor outreach is not confirmed.`,parent&&`Published contact for the parent organization, ${parent.parent}. The source does not confirm the email owner's current role or whether the mailbox still works.`].filter(Boolean).join('\n\n'),enrichmentStatus:verified?'completed':researchTrace.some(item=>item.status==='unavailable')?'research_unavailable':candidates.length?'no_verified_website':'no_website_candidates'};
+  if(!verified&&keepPrior&&result.enrichmentStatus==='research_unavailable'){
+   result.website=base.website;result.websiteStatus=base.websiteStatus;
+   result.notes=[result.notes,'Previously verified website kept; it could not be checked again this time.'].filter(Boolean).join('\n\n');
+  }
   result.contactRoute=contactRoute(result);return result;
  }catch(error){
   if(error?.name==='AbortError'||signal?.aborted)throw error;
