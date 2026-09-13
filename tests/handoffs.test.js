@@ -79,12 +79,15 @@ test('guided custom work creates a recorded Atlas request; unrelated actions can
 test('isolated Atlas worker preserves normal CEO tools, records reply/usage, and rejects changed bootstrap',async t=>{
  const {root,store,lou}=await fixture(t);
  const configPath=join(root,'.runtime/openclaw/openclaw.json');mkdirSync(join(root,'.runtime/openclaw'),{recursive:true});
- writeFileSync(configPath,JSON.stringify({agents:{defaults:{model:{primary:'openai/gpt-5.6-terra'},modelPolicy:{allow:['openai/gpt-5.6-terra']}},entries:{ceo:{model:{primary:'openai/gpt-5.6-terra'},modelPolicy:{allow:['openai/gpt-5.6-terra']},tools:{allow:['session_status','web_fetch']}}}}));
+ const modelConfig={model:{primary:'openai/gpt-5.6-terra'},modelPolicy:{allow:['openai/gpt-5.6-terra']}};
+ writeFileSync(configPath,JSON.stringify({agents:{defaults:modelConfig,entries:{ceo:{...modelConfig,tools:{allow:['session_status','web_fetch']}}}}}));
  provisionAdvisoryRuntime(root);assert.equal(assertAdvisoryRuntime(root),'ceo-advisory');
  assert.deepEqual(JSON.parse(readFileSync(configPath)).agents.entries.ceo.tools.allow,['session_status','web_fetch']);
  const parent=source(store,lou),handoff=routeNovaRequest(store,lou,parent).handoff;
  const worker=createWorker({root,store,secrets:{gateway:'synthetic-only'},gatewayUrl:'http://127.0.0.1:18879'});t.after(()=>worker.stop());
  let calls=0;t.mock.method(globalThis,'fetch',async(url,options)=>{calls++;const body=JSON.parse(options.body);assert.equal(body.model,'openclaw/ceo-advisory');assert.equal(body.tool_choice,'none');assert.match(body.messages[0].content,/isolated advisory lane/);assert.equal(body.messages.at(-1).content,'Ask Atlas for a concise proposal.');return new Response(JSON.stringify({choices:[{message:{content:'Synthetic Atlas recommendation.'}}],usage:{prompt_tokens:8,completion_tokens:5,total_tokens:13}}));});
  await worker.tick();assert.equal(calls,1);assert.equal(store.get('jobs',handoff.id).status,'completed');assert.equal(store.get('jobs',handoff.id).executionAgentId,'ceo-advisory');assert.equal(store.list('aiRuns')[0].agentId,'ceo');assert.equal(store.list('aiRuns')[0].tokens.total,13);
- const next=continueJob(store,lou,store.get('jobs',handoff.id),{});
+ const next=continueJob(store,lou,handoff.id,{message:'Which option first?',requestId:'synthetic-followup'});
+ writeFileSync(join(root,'.runtime/workspaces/ceo-advisory/USER.md'),'Unexpected private context');
+ await worker.tick();assert.equal(calls,1);assert.equal(store.get('jobs',next.id).status,'blocked');assert.match(store.get('jobs',next.id).error,/bootstrap changed/);
 });
