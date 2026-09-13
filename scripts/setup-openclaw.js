@@ -4,6 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {team} from '../server/team.js';
 import {allowedModels,allowedModelsFor,allModels,defaultModel} from '../server/models.js';
+import {provisionAdvisoryRuntime} from '../server/advisory-runtime.js';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const state=resolve(root,'.runtime/openclaw');
 mkdirSync(state,{recursive:true});
@@ -28,5 +29,6 @@ if(existsSync(configPath)){
  if(old.meta)config.meta=old.meta;
 }
 writeFileSync(configPath,JSON.stringify(config,null,2),{mode:0o600});
+provisionAdvisoryRuntime(root);
 if(!existsSync(resolve(root,'.env')))writeFileSync(resolve(root,'.env'),readFileSync(resolve(root,'.env.example')),{mode:0o600});
 console.log('Astra private gateway configured on 127.0.0.1:18879. Nine agents configured. Luna/Terra for all agents; Sol additionally allowed only for Atlas and Forge. No API-key fallback.');

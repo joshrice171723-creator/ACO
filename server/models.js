@@ -2,7 +2,8 @@ import {fail} from './policy.js';
 export const allowedModels=Object.freeze(['openai/gpt-5.6-terra','openai/gpt-5.6-luna']);
 export const solModel='openai/gpt-5.6-sol';
 export const allModels=Object.freeze([...allowedModels,solModel]);
-export const allowedModelsFor=id=>['ceo','builder'].includes(id)?allModels:allowedModels;
+// ceo-advisory is Atlas's isolated employee-facing execution lane, not another teammate.
+export const allowedModelsFor=id=>['ceo','ceo-advisory','builder'].includes(id)?allModels:allowedModels;
 export const modelOptionsFor=id=>allowedModelsFor(id).map(value=>({value,label:value===solModel?'Sol':value===allowedModels[0]?'Terra':'Luna'}));
 export const modelOptions=Object.freeze([{value:allowedModels[0],label:'Terra'},{value:allowedModels[1],label:'Luna'}]);
 export const defaultModel=agentId=>['sales','vendors','operations'].includes(agentId)?allowedModels[1]:allowedModels[0];

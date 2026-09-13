@@ -9,7 +9,7 @@ const actions=[
  {id:'call',title:'Prepare me for a call',description:'Get a brief, talking points, and questions for your meeting.',icon:CalendarDays,field:'meetingId',label:'Which meeting?',result:'A call preparation brief. Your calendar is not changed.'},
  {id:'followup',title:'Follow up after my call',description:'Use your saved conversation notes to prepare the next message.',icon:ClipboardCheck,field:'meetingId',label:'Which conversation?',result:'A summary and follow-up draft based on your saved call notes.'},
  {id:'day',title:'Plan my day',description:'See which meetings, accounts, and follow-ups need attention.',icon:ListChecks,result:'A prioritized plan from your available sales records.'},
- {id:'custom',title:'Something else',description:'Describe what you need in your own words.',icon:MessageSquare,result:'A proposed answer or plan. No emails are sent or meetings booked.'}
+ {id:'custom',title:'Something else',description:'Ask Nova for help, or ask Nova to contact Atlas, the CEO.',icon:MessageSquare,result:'Ask for advice or say “Ask the CEO…” to send a tracked request through Nova. Replies do not automatically change the pilot list, send email, or book meetings.'}
 ];
 
 export default function SalesActions({api,data,preview,compact=false,preset={},onChoose,onDiscover,onOpenJob,onAccounts,onMeetings}){

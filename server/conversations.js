@@ -1,5 +1,6 @@
 import {owned,fail,text} from './policy.js';
 import {createJob} from './jobs.js';
+import {asksAtlas,continueAtlasHandoff,isAtlasHandoffJob,routeNovaRequest} from './handoffs.js';
 
 export function conversationHistory(store,user,job){
  const history=[],seen=new Set([job.id]);let current=job;
@@ -22,9 +23,13 @@ export function continueJob(store,user,id,body){
   if(store.list('jobs').some(j=>j.parentJobId===id&&j.status!=='cancelled'))fail(409,'This conversation has a newer reply. Open the latest reply before continuing.');
   const history=[...conversationHistory(store,user,parent),parent];
   if(history.length>20||history.reduce((n,j)=>n+j.prompt.length+(j.output||'').length,0)+message.length>60000)fail(409,'Conversation context is full. Start a new assignment with the relevant summary; no history was silently dropped.');
+  if(store.setting('paused',false))fail(409,'AI work is paused.');
   if(store.setting('paused:'+parent.agentId,false))fail(409,'Enable new runs for this agent before replying.');
-  const child=createJob(store,user,{agentId:parent.agentId,title:parent.title,prompt:message,accountId:parent.accountId,libraryId:parent.libraryId,workType:parent.workType},{parentJobId:id,conversationId:parent.conversationId||id,requestId});
-  store.log(user.id,'Continued AI conversation',child.id);store.db.exec('COMMIT');return child;
+  const child=isAtlasHandoffJob(store,parent)
+   ?continueAtlasHandoff(store,user,parent,message,requestId)
+   :createJob(store,user,{agentId:parent.agentId,title:parent.title,prompt:message,accountId:parent.accountId,libraryId:parent.libraryId,workType:parent.workType},{parentJobId:id,conversationId:parent.conversationId||id,requestId});
+  const routed=parent.agentId==='sales'&&asksAtlas(message)?routeNovaRequest(store,user,child):null;
+  store.log(user.id,'Continued AI conversation',child.id);store.db.exec('COMMIT');return routed?.source||child;
  }catch(e){store.db.exec('ROLLBACK');throw e;}
 }
 export function discussionContext(store,job){

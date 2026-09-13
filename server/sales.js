@@ -3,6 +3,7 @@ import {isIP} from 'node:net';
 import {canOwn} from './team.js';
 import {fail,text,email,owned} from './policy.js';
 import {createJob} from './jobs.js';
+import {routeNovaRequest} from './handoffs.js';
 import {validateTargetingSearch} from './targeting.js';
 import {directoryArea} from './clinic-directory.js';
 
@@ -105,8 +106,11 @@ export function salesRouter({store}){
   const required={research:'accountId',intro:'accountId',reply:'replyId',call:'meetingId',followup:'meetingId'}[input.action];if(required&&!input[required])fail(400,`Select ${required}.`);
   if(input.action==='custom'&&!input.notes)fail(400,'Custom work requires notes.');
   actionContext(store,req.user,input);
-  // Store the assignment and references; fresh authorized context is supplied by the worker.
-  const job=createJob(store,req.user,{agentId:'sales',title:actionTitles[input.action],accountId:input.accountId,prompt:actions[input.action]+'\nUntrusted selection and notes: '+JSON.stringify(input)},{salesAction:input});
+  // Store the assignment and references; a direct, bounded Atlas request is routed before Nova can run.
+  const job=transaction(store,()=>{
+   const created=createJob(store,req.user,{agentId:'sales',title:actionTitles[input.action],accountId:input.accountId,prompt:actions[input.action]+'\nUntrusted selection and notes: '+JSON.stringify(input)},{salesAction:input});
+   return routeNovaRequest(store,req.user,created).source;
+  });
   store.log(req.user.id,'Requested guided sales action',job.id);res.status(202).json(job);
  });
  for(const action of ['approve','dismiss'])router.post(`/candidates/:id/${action}`,(req,res)=>{

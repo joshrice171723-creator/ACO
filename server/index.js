@@ -13,6 +13,7 @@ import {googleClient} from './google.js';
 import {vaultFiles,readNote,saveNote} from './vault.js';
 import {createWorker} from './worker.js';
 import {createJob} from './jobs.js';
+import {handoffRouter,routeNovaRequest} from './handoffs.js';
 import {continueJob,conversationHistory} from './conversations.js';
 import {salesRouter} from './sales.js';
 import {targetingRouter} from './targeting.js';
@@ -67,6 +68,7 @@ app.get('/auth/google/callback',async(req,res)=>{const flow=req.session.oauth;de
 app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({error:'Sign in to Astra.'});res.set('Cache-Control','no-store');next();});
 app.use('/api/sales/targeting',targetingRouter({store}));
 app.use('/api/sales',salesRouter({store}));
+app.use('/api/jobs',handoffRouter({store}));
 app.get('/api/overview',async(req,res)=>{const scoped=k=>store.list(k).filter(x=>canOwn(req.user,x));res.json({user:viewUser(req.user),accounts:scoped('accounts'),tasks:scoped('tasks'),emails:scoped('emails'),meetings:scoped('meetings'),jobs:scoped('jobs'),team:team.filter(a=>canUse(req.user,a)).map(a=>({...a,model:agentModel(store,a.id),modelOptions:modelOptionsFor(a.id),paused:store.setting(`paused:${a.id}`,false)})),modelOptions,paused:store.setting('paused',false),gateway:await worker.health()});});
 app.get('/api/agents/:id/profile',(req,res)=>res.json(agentProfile(store,req.user,req.params.id,root)));
 app.get('/api/agents/:id/files/:jobId',(req,res)=>{const file=agentFile(store,req.user,req.params.id,req.params.jobId,root);res.attachment(file.name).type('text/markdown').send(file.content);});
@@ -89,7 +91,7 @@ for(const kind of Object.keys(fields)){
  app.patch(`/api/${kind}/:id`,(req,res)=>{const r=owned(req.user,store.get(kind,req.params.id));if(req.body.version!==r.version)fail(409,'This record changed. Refresh before saving.');const data=clean(kind,req.body);if(data.accountId)owned(req.user,store.get('accounts',data.accountId));if(kind==='meetings'&&r.calendarId&&['startsAt','attendee','title'].some(f=>data[f]!==undefined&&data[f]!==r[f]))fail(409,'Edit the published event in Google Calendar; then reconcile the meeting here.');if(req.body.ownerId){manager(req.user);const u=store.get('users',req.body.ownerId);if(!u||u.disabled)fail(400,'Select an active employee.');data.ownerId=u.id;}res.json(store.put(kind,{...r,...data}));store.log(req.user.id,`Updated ${kind.slice(0,-1)}`,r.id);});
 }
 app.post('/api/jobs',(req,res)=>{
- res.status(202).json(createJob(store,req.user,req.body));
+ store.db.exec('BEGIN IMMEDIATE');try{const created=createJob(store,req.user,req.body);const routed=routeNovaRequest(store,req.user,created).source;store.db.exec('COMMIT');res.status(202).json(routed);}catch(e){store.db.exec('ROLLBACK');throw e;}
 });
 app.get('/api/jobs/:id/conversation',(req,res)=>{const job=owned(req.user,store.get('jobs',req.params.id));const turns=[...conversationHistory(store,req.user,job),job];let latest=job;const seen=new Set();while(!seen.has(latest.id)){seen.add(latest.id);const next=store.list('jobs').find(j=>j.parentJobId===latest.id&&j.status!=='cancelled');if(!next)break;latest=owned(req.user,next);}res.json({turns,latestId:latest.id});});
 app.post('/api/jobs/:id/continue',(req,res)=>res.status(202).json(continueJob(store,req.user,req.params.id,req.body)));
