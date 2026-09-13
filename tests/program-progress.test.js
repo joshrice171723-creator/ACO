@@ -24,6 +24,8 @@ test('project projection distinguishes empty, partial, complete, queued, running
  for(const state of ['queued','running']){const result=projection({tasks:[row('a',{jobId:'j',status:'working'})],jobs:[{id:'j',status:state}]});assert.equal(result.state,state);assert.equal(result.counts[state],1);assert.equal(result.acceptedOutcomes,0);}
  const blocked=projection({tasks:[row('a',{jobId:'j',status:'working',recovery:{ownerAgentId:'qa',status:'needs_attention'}})],jobs:[{id:'j',status:'blocked',error:'Required source unavailable.'}]});
  assert.equal(blocked.state,'blocked');assert.equal(blocked.tasks[0].recoveryOwner,'qa');assert.match(blocked.tasks[0].reason,/source unavailable/);
+ const unownedBlocked=projection({tasks:[row('unowned',{status:'working',jobId:'unowned-job'})],jobs:[{id:'unowned-job',status:'blocked',error:'Recorded source is unavailable.'}]});
+ assert.equal(unownedBlocked.state,'blocked');assert.equal(unownedBlocked.tasks[0].recoveryOwner,null);assert.match(unownedBlocked.tasks[0].reason,/source is unavailable/);
  const partial=projection({tasks:[row('done',{status:'completed',completedAt:'2026-09-13T17:00:00Z'}),row('pending')]});
  assert.equal(partial.state,'idle');assert.equal(partial.counts.completed,1);assert.equal(partial.acceptedOutcomes,1);assert.equal(partial.lastProgressAgeMs,3600000);assert.match(partial.note,/No assignment/);
  assert.equal(projection({tasks:[row('done',{status:'completed'})],extra:{status:'completed'}}).state,'completed');
@@ -39,6 +41,14 @@ test('capacity projection names owned blockers and redacts other-founder records
  const owned=projection({tasks,jobs,improvements:[{...holder,ownerId:'founder'}]});assert.equal(owned.tasks[0].blocker.id,holder.id);assert.equal(owned.tasks[0].blocker.title,holder.title);
  assert.equal(projection({tasks,jobs:[{...jobs[0],status:'blocked'}],improvements:[holder]}).state,'idle');
  assert.equal(projection({tasks,jobs,improvements:[{...holder,projectId:'meta-clinic'}]}).state,'idle');
+});
+
+test('a stopped code review is blocked even when its last model reply completed',()=>{
+ for(const status of ['needs_attention','rejected']){
+  const result=projection({tasks:[row('build',{kind:'build',status:'building',improvementId:'change',error:'Generic parent guidance.'})],jobs:[{id:'review',status:'completed'}],improvements:[{id:'change',status,jobId:'review',history:[{summary:'The independent review evidence is missing.'}]}]});
+  assert.equal(result.state,'blocked');assert.equal(result.counts.blocked,1);assert.equal(result.acceptedOutcomes,0);assert.equal(result.reason,'The independent review evidence is missing.');assert.equal(result.tasks[0].recoveryOwner,null);
+ }
+ const active=projection({tasks:[row('build',{kind:'build',status:'building',improvementId:'change'})],jobs:[{id:'review',status:'running'}],improvements:[{id:'change',status:'needs_attention',jobId:'review'}]});assert.equal(active.state,'running');
 });
 
 function fixture(t){const root=mkdtempSync(join(tmpdir(),'astra-outcome-gains-')),store=openStore(join(root,'state.sqlite')),owner=store.add('users',{name:'Synthetic Founder',role:'owner'});store.set('improvements:mandate',{enabled:false});t.after(()=>store.db.close());return {root,store,owner};}

@@ -24,6 +24,10 @@
 .project-list span{display:block;font-size:12px;color:var(--muted);margin-top:5px}
 .project-title{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
 .project-title h3{font-size:27px;letter-spacing:-.03em;margin:7px 0 20px;overflow-wrap:anywhere}
+.project-operational{margin:20px 0;padding:16px 18px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+.project-operational h4{margin:0 0 6px;font-size:13px;letter-spacing:.03em}
+.project-operational p{margin:4px 0;overflow-wrap:anywhere}
+.project-operational-detail{font-size:13px;color:var(--muted)}
 .project-progress{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:20px 0;border-block:1px solid var(--line)}
 .project-progress strong{font-size:28px;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
 .project-progress strong span{font-weight:500;color:var(--muted);font-size:20px}
@@ -42,6 +46,8 @@
 .project-task.needs-input .project-task-status{border-bottom:2px solid var(--focus)}
 .project-task[open]>summary>svg{transform:rotate(180deg)}
 .project-task-body{padding:0 0 24px 36px;font-size:14px}
+.project-task-operational{margin:16px 0;padding:12px 14px;border-left:1px solid var(--line);background:var(--paper)}
+.project-task-operational p{margin:4px 0;overflow-wrap:anywhere}
 .project-task-body h4{font-size:12px;letter-spacing:.03em;margin:20px 0 8px}
 .project-task-body pre,.project-original pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.7;background:var(--paper);border-radius:8px;padding:18px;max-height:480px;overflow:auto}
 .project-task-body li,.project-task-body code{overflow-wrap:anywhere}

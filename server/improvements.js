@@ -24,6 +24,17 @@ function assertMandate(store,record){
  const permitted=record?.programId?program?.status==='active'&&program.ownerId===record.ownerId&&task?.improvementId===record.id&&task.revision===record.programTaskRevision&&program.codeProjectId&&programProjectPermitted:mandate.enabled&&mandate.ownerId===record?.ownerId;
  if(!record||store.setting('paused',false)||!permitted||!actor||actor.disabled||actor.role!=='owner')throw Error('Company improvement work is paused or its founder authorization changed.');return actor;
 }
+export function independentReviewEvidence(store,record){
+ const review=record.testReview;if(review?.approved!==true)return null;
+ const history=[...(record.history||[])].reverse().find(entry=>entry.stage==='test'&&entry.jobId);
+ const jobId=review.reviewerJobId||review.jobId||history?.jobId,job=jobId&&store.get('jobs',jobId),manifest=job?.evidenceManifest;
+ let output;try{output=JSON.parse((job?.output||'').replace(/^```(?:json)?\s*|\s*```$/g,''));}catch{return null;}
+ if(job?.status!=='completed'||job.ownerId!==record.ownerId||job.improvementId!==record.id||job.improvementStage!=='test'||job.agentId!=='qa'||output?.approved!==true||!manifest?.evidenceHash||!manifest.diffHash||manifest.diffHash!==record.diffHash)return null;
+ if(review.reviewerAgentId&&review.reviewerAgentId!==job.agentId)return null;
+ if(review.evidenceHash&&review.evidenceHash!==manifest.evidenceHash)return null;
+ if(review.diffHash&&review.diffHash!==manifest.diffHash)return null;
+ return {approved:true,summary:review.summary,reviewer:{agentId:job.agentId,jobId:job.id,evidenceHash:manifest.evidenceHash},diffHash:manifest.diffHash};
+}
 function queue(store,record,stage){
  const actor=assertMandate(store,record);
  if(store.list('improvements').some(c=>c.id!==record.id&&(c.projectId||'astra')===(record.projectId||'astra')&&improvementHoldsCapacity(store,c)))throw Error('Another code change is active for this project. The saved recovery will wait for capacity.');
@@ -113,8 +124,9 @@ export async function improvementContext(store,root,job){
  assertMandate(store,record);
  root=projectRoot(root,record.projectId);
  const data={project:projectInfo(record.projectId),title:record.title,problem:record.description,plan:record.plan,checks:record.checks,baselineChecks:record.baselineChecks,benchmark:record.benchmark,diff:record.diff};
- // Repair uses earlier corrections; acceptance uses the latest review. A new test judges its current diff independently.
- if(['build','accept'].includes(job.improvementStage)&&record.testReview)data.review=record.testReview;
+ // Repair uses earlier corrections. Acceptance receives only server-bound QA evidence for this exact diff.
+ if(job.improvementStage==='build'&&record.testReview)data.review=record.testReview;
+ if(job.improvementStage==='accept')data.independentReview=independentReviewEvidence(store,record);
  if(record.programId){const dependencies=programDependencyContext(store,record);data.dependencies=dependencies.items;data.dependencyCoverage=dependencies.coverage;}
  data.execution={stage:job.improvementStage,founderMandateValidated:true,planApproved:['build','test','accept'].includes(job.improvementStage),isolatedCheckoutPrepared:Boolean(record.workspace),approvedFiles:['build','test','accept'].includes(job.improvementStage)?record.plan?.files||[]:[],scope:'Only the selected project and approved files. Build output still requires server checks and independent review before acceptance.'};
  if(['discover','review','build'].includes(job.improvementStage)||record.recovery?.requiredSourceFiles?.length){
@@ -185,9 +197,9 @@ export async function finishImprovement(store,root,job,output,signal){
     if(record.attempts<2)return queue(store,{...record,attempts:record.attempts+1,testReview:result,diffHash:null},'build');
     return store.put('improvements',{...record,status:'needs_attention',testReview:result,error:'Scout still found a problem after two repair attempts. Review the saved evidence.'});
    }
-   return queue(store,{...record,testReview:result},'accept');
+   return queue(store,{...record,testReview:{approved:true,summary:result.summary,reviewerJobId:job.id,reviewerAgentId:job.agentId,evidenceHash:manifest?.evidenceHash||null,diffHash:manifest?.diffHash||null}},'accept');
   case 'accept':
-   if(result.approved!==true||!record.testReview?.approved||!record.checks?.passed)return store.put('improvements',{...record,status:'needs_attention',error:'Atlas did not accept this change.'});
+   if(job.agentId!=='ceo'||result.approved!==true||!independentReviewEvidence(store,record)||!record.checks?.passed)return store.put('improvements',{...record,status:'needs_attention',error:'CEO did not accept this change.'});
    current();const sealed=await sealEngineering(root,record,signal);current();return store.put('improvements',{...record,...sealed,status:'ready',approvedAt:now()});
  }
 }

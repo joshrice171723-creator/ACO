@@ -6,14 +6,14 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {openStore} from '../server/store.js';
-import {createImprovement,scheduleImprovements,finishImprovement,improvementContext,improvementsRouter,retryImprovementChecks} from '../server/improvements.js';
+import {createImprovement,scheduleImprovements,finishImprovement,improvementContext,improvementsRouter,retryImprovementChecks,independentReviewEvidence} from '../server/improvements.js';
 import {editable,engineeringContext,applyEngineering,applyEngineeringEdits,prepareEngineering,sealEngineering,mergeEngineering} from '../server/engineering.js';
 
 test('the full employee workflow produces tested code and an Atlas-approved commit',async t=>{
  const {root,store,sales}=fixture(t);const git=repo(root);
  writeFileSync(join(root,'package.json'),JSON.stringify({scripts:{check:'node --check src/example.js'}}));git(['add','package.json']);git(['commit','-m','Synthetic check']);
  const idea=createImprovement(store,sales,{title:'Clear next step',description:'Proposal for independent review: use a clear call label.'});scheduleImprovements(store);
- async function finish(result){const record=store.get('improvements',idea.id),job=store.get('jobs',record.jobId);store.put('jobs',{...job,status:'running'});await finishImprovement(store,root,job,JSON.stringify(result));store.put('jobs',{...job,status:'completed'});return store.get('improvements',idea.id);}
+ async function finish(result){const record=store.get('improvements',idea.id),job=store.get('jobs',record.jobId),output=JSON.stringify(result);store.put('jobs',{...job,status:'running'});await finishImprovement(store,root,job,output);store.put('jobs',{...store.get('jobs',job.id),status:'completed',output});return store.get('improvements',idea.id);}
  assert.equal((await finish({summary:'Found confusing copy',plan:'Change the label',files:['src/example.js'],acceptance:['Label says Call next']})).status,'review');
  assert.equal((await finish({summary:'Bounded and useful',approved:true})).status,'build');
  const approvedRecord=store.get('improvements',idea.id),approvedJob=store.get('jobs',approvedRecord.jobId),context=await improvementContext(store,root,approvedJob);
@@ -32,6 +32,7 @@ test('the full employee workflow produces tested code and an Atlas-approved comm
  store.put('jobs',{...store.get('jobs',built.jobId),status:'cancelled'});
  const stopped=store.put('improvements',{...built,status:'needs_attention',recovery:{kind:'check_infrastructure',phase:'after'}}),runsBefore=store.list('aiRuns').length;
  const retried=await retryImprovementChecks(store,root,stopped);assert.equal(retried.status,'test');assert.equal(retried.diffHash,built.diffHash);assert.equal(retried.attempts,built.attempts);assert.equal(store.list('aiRuns').length,runsBefore);assert.equal(retried.benchmark.direction,'unchanged');
+ store.put('jobs',{...store.get('jobs',retried.jobId),evidenceManifest:{evidenceHash:'synthetic-qa-evidence',diffHash:retried.diffHash}});
  assert.equal((await finish({summary:'Checked the diff and passing command',approved:true})).status,'accept');
  const accepted=await finish({summary:'Acceptance met',approved:true});assert.equal(accepted.status,'ready');assert.match(accepted.commit,/^[a-f0-9]{40}$/);assert.match(readFileSync(join(root,'src/example.js'),'utf8'),/old/);assert.deepEqual(accepted.history.map(h=>h.stage),['discover','review','build','test','accept']);
 });
@@ -68,7 +69,22 @@ test('a repaired diff receives a fresh test context while build and acceptance r
  const repair=await context('build');assert.deepEqual(repair.data.review,previousReview);
  const currentChecks={passed:true,summary:'CURRENT_CHECKS: the repaired case passed.'},currentDiff='CURRENT_DIFF: the missing behavior is implemented.';
  const testing=await context('test',{checks:currentChecks,diff:currentDiff});assert.equal(Object.hasOwn(testing.data,'review'),false);assert.deepEqual(testing.data.checks,currentChecks);assert.equal(testing.data.diff,currentDiff);assert.doesNotMatch(JSON.stringify(testing),/PREVIOUS_REJECTION|Previous check failed/);assert.deepEqual(store.get('improvements',idea.id).testReview,previousReview);
- const acceptedReview={approved:true,summary:'The current repaired diff satisfies the criteria.'},acceptance=await context('accept',{testReview:acceptedReview});assert.deepEqual(acceptance.data.review,acceptedReview);assert.equal(acceptance.data.diff,currentDiff);
+ const acceptedReview={approved:true,summary:'The current repaired diff satisfies the criteria.'},acceptance=await context('accept',{testReview:acceptedReview});assert.equal(acceptance.data.independentReview,null);assert.equal(acceptance.data.diff,currentDiff);
+});
+test('acceptance trusts only the saved QA review manifest and completed approval for the exact current diff',t=>{
+ const {store,founder,sales}=fixture(t);
+ const setup=({agentId='qa',ownerId=founder.id,status='completed',recordDiff='exact-diff',manifestDiff='exact-diff',output=JSON.stringify({approved:true}),review={}}={})=>{
+  const record=store.add('improvements',{ownerId:founder.id,status:'accept',history:[],diffHash:recordDiff,testReview:{approved:true,summary:'MODEL_TEXT_CANNOT_NAME_THE_REVIEWER',...review}}),job=store.add('jobs',{ownerId,agentId,status,output,improvementId:record.id,improvementStage:'test',evidenceManifest:{evidenceHash:'qa-evidence',diffHash:manifestDiff}});
+  return store.put('improvements',{...record,history:[{stage:'test',jobId:job.id}],testReview:{...record.testReview,reviewerJobId:job.id}});
+ };
+ const valid=setup();assert.deepEqual(independentReviewEvidence(store,valid),{approved:true,summary:'MODEL_TEXT_CANNOT_NAME_THE_REVIEWER',reviewer:{agentId:'qa',jobId:valid.testReview.reviewerJobId,evidenceHash:'qa-evidence'},diffHash:'exact-diff'});
+ assert.equal(independentReviewEvidence(store,setup({review:{reviewerAgentId:'ceo'}})),null);
+ assert.equal(independentReviewEvidence(store,setup({recordDiff:'new-diff'})),null);
+ assert.equal(independentReviewEvidence(store,setup({agentId:'builder'})),null);
+ assert.equal(independentReviewEvidence(store,setup({status:'blocked'})),null);
+ assert.equal(independentReviewEvidence(store,setup({output:JSON.stringify({approved:false})})),null);
+ assert.equal(independentReviewEvidence(store,setup({ownerId:sales.id})),null);
+ assert.equal(independentReviewEvidence(store,setup({output:'```json\n{"approved":true}\n```'})).approved,true);
 });
 test('employee reports deduplicate and scheduler delegates discovery once',t=>{const {store,sales}=fixture(t);const a=createImprovement(store,sales,{title:'Call help',description:'Make phone numbers easier to find.'});assert.equal(createImprovement(store,sales,{title:a.title,description:a.description}).id,a.id);scheduleImprovements(store);scheduleImprovements(store);assert.equal(store.list('jobs').length,1);assert.equal(store.list('jobs')[0].agentId,'product');assert.equal(store.get('improvements',a.id).status,'discover');});
 test('pauses, disabled founder and daily cap prevent autonomous work',t=>{const {store,founder}=fixture(t);store.set('paused',true);scheduleImprovements(store);assert.equal(store.list('jobs').length,0);store.set('paused',false);store.put('users',{...founder,disabled:true});scheduleImprovements(store);assert.equal(store.list('jobs').length,0);store.put('users',founder);store.set('improvements:mandate',{enabled:true,ownerId:founder.id,maxDaily:0,intervalHours:4});scheduleImprovements(store);assert.equal(store.list('jobs').length,0);});
