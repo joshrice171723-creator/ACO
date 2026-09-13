@@ -22,7 +22,7 @@ function fixture(t){
  function own(saved=identity()){writeFileSync(marker,JSON.stringify(saved));processes.set(saved.pid,current(saved));return saved;}
  const executeCommand=async(file,args,config)=>{
   calls.push({file,args,config});assert.equal(config.windowsHide,true);
-  if(file==='taskkill.exe'){if(!options.keepAlive)processes.delete(Number(args[1]));return {stdout:''};}
+  if(file==='taskkill.exe'){if(!options.keepAlive){const pid=Number(args[1]);processes.delete(pid);options.listeners=options.listeners.filter(listener=>listener.OwningProcess!==pid);}return {stdout:''};}
   assert.equal(file,'powershell.exe');const cmd=args.at(-1);
   if(options.inspectError)throw Error('Mock inspection failed');
   if(cmd.includes('Get-NetTCPConnection')){
@@ -113,16 +113,24 @@ test('invalid, asynchronous and throwing eligibility predicates fail closed',asy
  }
 });
 
-test('unknown, owned, IPv6 and wildcard listeners all block recovery',async t=>{
+test('a foreign listener blocks recovery even when the saved launcher is otherwise owned',async t=>{
+ for(const address of ['127.0.0.1','0.0.0.0','::']){
+  const f=fixture(t);f.own();f.options.listeners=[{OwningProcess:42003,LocalAddress:address}];
+  await assert.rejects(f.control().recover(),/port is occupied/);assert.equal(f.kills().length,0);assert.equal(f.launches().length,0);
+ }
+});
+
+test('a verified gateway may restart when it owns its IPv4, wildcard or IPv6 listener',async t=>{
  for(const address of ['127.0.0.1','0.0.0.0','::']){
   const f=fixture(t);f.own();f.options.listeners=[{OwningProcess:42001,LocalAddress:address}];
-  await assert.rejects(f.control().recover(),/port is occupied/);assert.equal(f.kills().length,0);assert.equal(f.launches().length,0);
+  const result=await f.control().recover();
+  assert.match(result.message,/Restart requested/);assert.equal(f.kills().length,1);assert.equal(f.launches().length,1);
  }
 });
 
 test('a listener appearing during recovery is never stopped',async t=>{
  const f=fixture(t);f.own();let checks=0;
- f.options.portHook=()=>++checks===1?[]:[{OwningProcess:42001,LocalAddress:'::'}];
+ f.options.portHook=()=>++checks===1?[]:[{OwningProcess:42003,LocalAddress:'::'}];
  await assert.rejects(f.control().recover(),/occupied/);assert.equal(f.kills().length,0);
 });
 

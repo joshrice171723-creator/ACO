@@ -41,12 +41,16 @@ async function powershell(executeCommand,command){
 }
 
 // Inspect all listening addresses, including IPv6 and wildcard listeners.
-export async function portOccupied({executeCommand=execute}={}){
+async function portListeners({executeCommand=execute}={}){
  const rows=await powershell(executeCommand,"@(Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -eq 18879 } | Select-Object OwningProcess,LocalAddress) | ConvertTo-Json -Compress");
- if(rows===null)return false;
+ if(rows===null)return [];
  const listeners=Array.isArray(rows)?rows:[rows];
  if(listeners.some(row=>!validPid(row?.OwningProcess)))blocked('Gateway listener ownership could not be verified. Manual inspection required.');
- return listeners.length>0;
+ return listeners;
+}
+
+export async function portOccupied(options={}){
+ return (await portListeners(options)).length>0;
 }
 
 function regularFile(path){
@@ -155,14 +159,18 @@ export function createGatewayControl(root,{
   if(platform!=='win32')blocked('Verified gateway recovery is supported only on Windows.');
   runtimeDirectory();const release=acquireLock();
   try{
-   await requireFreePort();
    const state=await processState();
+   const listeners=await portListeners({executeCommand});
    if(state.pid&&!state.owned)blocked('Gateway marker does not identify a live owned launcher. Inspect possible orphan processes manually.');
    if(state.owned){
+    // A verified launcher may legitimately own loopback, wildcard and IPv6 listeners.
+    // A different listener is never an eligible termination target.
+    if(listeners.some(listener=>listener.OwningProcess!==state.pid))blocked('The gateway port is occupied by another process. The existing listener was not stopped.');
     if(!allowRestart)blocked('An Astra gateway launcher is already running.');
     if(now()-Date.parse(state.startedAt)<120000)blocked('Gateway startup is still in progress. Wait two minutes before recovery.');
     // Re-read both marker and OS creation time immediately before taskkill.
-    await requireFreePort();
+    const latestListeners=await portListeners({executeCommand});
+    if(latestListeners.some(listener=>listener.OwningProcess!==state.pid))blocked('The gateway port is occupied by another process. The existing listener was not stopped.');
     const latest=readMarker(),current=await inspect(state.pid);
     if(!latest||latest.pid!==state.pid||latest.startedAt!==state.startedAt||!matches(current,state))blocked('Gateway ownership changed during recovery. Nothing was stopped.');
     requireProceed();
@@ -174,6 +182,8 @@ export function createGatewayControl(root,{
      if(remaining.pid!==state.pid||remaining.startedAt!==state.startedAt)blocked('Gateway marker changed. No replacement was launched.');
      unlinkSync(marker);
     }
+   }else if(listeners.length){
+    blocked('The gateway port is occupied. The existing listener was not stopped.');
    }
    await requireFreePort();
    await requireNoGatewayProcesses();
