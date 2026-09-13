@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import {BrowserRouter,useLocation,useNavigate} from 'react-router';
 import {LayoutDashboard,Users,BriefcaseBusiness,Mail,CalendarDays,CheckCheck,BookOpen,Plug,Activity,Plus,Search,X,Pause,Play,LogOut,Menu,Orbit,Send,FileText,Download,RefreshCw,Wrench,ChartNoAxesCombined,SquarePen,Check,Settings,ExternalLink,AlertCircle,MessageSquare} from 'lucide-react';
 import './style.css';
 import MemoryWorkspace from './MemoryWorkspace.jsx';
@@ -24,6 +25,10 @@ let actingUserId='';
 async function api(path,method='GET',body){const target=actingUserId;const r=await fetch('/api'+path,{method,headers:{'Content-Type':'application/json',...(target?{'X-Astra-Act-As-User':target}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed.');return data;}
 const date=v=>v?new Date(v).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Not scheduled';
 const names={overview:'Overview',team:'People & AI',accounts:'Sales workspace',discover:'Find clinics',salesHelp:'Sales help',vendors:'Vendor workspace',work:'Work queue',mail:'Correspondence',meetings:'Meetings & calls',memory:'Company memory',connections:'Connections',usage:'AI usage',support:'AI support',audit:'Activity log'};
+const pagePaths=Object.freeze({overview:'/overview',team:'/team',accounts:'/accounts',discover:'/discover',salesHelp:'/sales-help',vendors:'/vendors',work:'/work',mail:'/mail',meetings:'/meetings',memory:'/memory',connections:'/settings',usage:'/usage',support:'/support',audit:'/activity',targeting:'/targeting'});
+const pageForPath=path=>Object.entries(pagePaths).find(([,pathname])=>pathname===path)?.[0]||'overview';
+const isKnownPagePath=path=>path==='/'||Object.values(pagePaths).includes(path);
+const canAccessPage=(page,user,actingAs)=>!(['discover','salesHelp','targeting'].includes(page)&&!['owner','manager','sales'].includes(user?.role))&&!(actingAs&&['connections','support'].includes(page))&&!(['accounts','meetings','mail'].includes(page)&&!['owner','manager','sales','operations'].includes(user?.role))&&!(page==='vendors'&&!['owner','manager','operations'].includes(user?.role))&&!(page==='support'&&!['owner','manager'].includes(user?.role));
 const statusClass=s=>/completed|confirmed|sent|approved|won|online|done/i.test(s)?'good':/blocked|unknown|uncertain|rejected|lost|offline|interrupted/i.test(s)?'warn':/running|progress|queued/i.test(s)?'active':'';
 function Badge({children}){return <span className={'badge '+statusClass(String(children))}>{children}</span>;}
 function Empty({icon:Icon=FileText,title,children,action}){return <div className="empty"><Icon size={30}/><h3>{title}</h3><p>{children}</p>{action}</div>;}
@@ -33,16 +38,18 @@ function Field({label,name,value,onChange,type='text',options,wide=false,require
 function Drawer({title,subtitle,close,children}){useEffect(()=>{const old=document.activeElement;const key=e=>{if(e.key==='Escape')close();if(e.key==='Tab'){const elements=[...document.querySelectorAll('.drawer button,.drawer input,.drawer select,.drawer textarea,.drawer a[href]')].filter(x=>!x.disabled);const first=elements[0],last=elements.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};document.addEventListener('keydown',key);document.querySelector('.drawer button')?.focus();return()=>{document.removeEventListener('keydown',key);old?.focus();};},[]);return <div className="scrim" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}><section className="drawer" role="dialog" aria-modal="true" aria-label={title}><header><div><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div><button className="icon-button" onClick={close} aria-label="Close panel"><X/></button></header>{children}</section></div>;}
 function App({onSwitchPreview}){
  const [salesPreset,setSalesPreset]=useState({});
- const [session,setSession]=useState(null),[data,setData]=useState(null),[page,setPage]=useState('overview'),[profileId,setProfileId]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[drawer,setDrawer]=useState(null),[form,setForm]=useState({}),[search,setSearch]=useState(''),[mobile,setMobile]=useState(false),[extra,setExtra]=useState({});
+ const [session,setSession]=useState(null),[data,setData]=useState(null),[profileId,setProfileId]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[drawer,setDrawer]=useState(null),[form,setForm]=useState({}),[search,setSearch]=useState(''),[mobile,setMobile]=useState(false),[extra,setExtra]=useState({});
+ const location=useLocation(),navigate=useNavigate(),page=pageForPath(location.pathname);
  const refresh=async()=>{const d=await api('/overview');setData(d);return d;};
  const run=async(fn,message)=>{setBusy(true);setError('');try{const result=await fn();if(message){setNotice(message);setTimeout(()=>setNotice(''),6000);}await refresh();return result;}catch(e){setError(e.message);return null;}finally{setBusy(false);}};
  useEffect(()=>{api('/session').then(setSession).catch(e=>setError(e.message));},[]);
+ useEffect(()=>{const currentUser=data?.user||session?.user;if(!currentUser)return;if(!isKnownPagePath(location.pathname)||!canAccessPage(page,currentUser,actingUserId))navigate(pagePaths.overview,{replace:true});},[data?.user?.role,location.pathname,navigate,page,session?.user?.role]);
  useEffect(()=>{if(!session?.user)return;refresh().catch(e=>setError(e.message));const t=setInterval(()=>refresh().catch(()=>{}),12000);return()=>clearInterval(t);},[session?.user?.id]);
  const loadExtra=async()=>{const paths={team:'/team',mail:'/replies',connections:'/connections',audit:'/audit'};if(paths[page]){if(page==='team'&&!['owner','manager'].includes(session?.user?.role))return;const result=await api(paths[page]);setExtra(x=>({...x,[page]:result}));}};
  useEffect(()=>{if(session?.user){loadExtra().catch(e=>setError(e.message));}},[page,session?.user?.id]);
  const user=data?.user||session?.user,manager=['owner','manager'].includes(user?.role),founder=user?.role==='owner';
  const open=(kind,record={})=>{setDrawer({kind,record});setForm({...record});setError('');};const close=()=>setDrawer(null);const set=(k,v)=>setForm(f=>({...f,[k]:v}));
- const go=p=>{if(!canViewPage(p))return;setProfileId(p==='support'?'support':null);setPage(p);setMobile(false);setSearch('');};
+ const go=p=>{if(!canViewPage(p))return;setProfileId(p==='support'?'support':null);navigate(pagePaths[p]);setMobile(false);setSearch('');};
  const filtered=items=>items.filter(x=>JSON.stringify(x).toLowerCase().includes(search.toLowerCase()));
  const chooseSales=preset=>{close();go('salesHelp');setSalesPreset(preset||{});};
  const assign=(a,record)=>{if(user?.role==='sales'){chooseSales(record?.accountId?{action:'research',accountId:record.accountId}:{});return;}open('job',{agentId:a||data.team.find(x=>x.id==='ceo')?.id||data.team[0]?.id,...record});};
@@ -57,7 +64,7 @@ function App({onSwitchPreview}){
  const accountOptions=[{value:'',label:'No account'},...accounts.map(a=>({value:a.id,label:a.name}))];
  const canEmail=['owner','manager','sales','operations'].includes(user.role);
  const canSales=['owner','manager','sales'].includes(user.role);
- const canViewPage=p=>!(['discover','salesHelp','targeting'].includes(p)&&!canSales)&&!(actingAs&&['connections','support'].includes(p))&&!(['accounts','meetings','mail'].includes(p)&&!canEmail)&&!(p==='vendors'&&!['owner','manager','operations'].includes(user.role))&&!(p==='support'&&!manager);
+ const canViewPage=p=>canAccessPage(p,user,actingAs);
  const sections=workspaceSections(user.role).map(s=>({...s,pages:s.pages.filter(([p])=>canViewPage(p))})).filter(s=>s.pages.length);
  const currentSection=sectionFor(page,user.role),section=sections.find(s=>s.id===currentSection);
  const sectionIcons={overview:LayoutDashboard,team:Users,accounts:BriefcaseBusiness,vendors:BriefcaseBusiness,work:CheckCheck,memory:BookOpen,connections:Settings};
@@ -100,5 +107,5 @@ function App({onSwitchPreview}){
  </Drawer>}
  </div>;
 }
-function WorkspaceRoot(){const [revision,setRevision]=useState(0);const switchPreview=id=>{actingUserId=id;setRevision(n=>n+1);};return <App key={revision} onSwitchPreview={switchPreview}/>;}
+function WorkspaceRoot(){const [revision,setRevision]=useState(0);const switchPreview=id=>{actingUserId=id;setRevision(n=>n+1);};return <BrowserRouter><App key={revision} onSwitchPreview={switchPreview}/></BrowserRouter>;}
 createRoot(document.getElementById('root')).render(<WorkspaceRoot/>);
