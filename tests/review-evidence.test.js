@@ -47,3 +47,13 @@ test('missing-source recovery assigns executable ownership, rejects identical ev
  assert.equal(recoveryForMissingSource({job,result:{...result,requiredSourceFiles:['server/sales.js']},manifest:m}).status,'needs_attention');
  assert.equal(recoveryForMissingSource({job,result:{approved:true},manifest:m}),null);
 });
+
+test('a review summary requesting missing source recovers without weakening a substantive rejection',()=>{
+ const m=manifest(),result={approved:false,summary:'Blocked: essential source modules were not supplied for review—server/program-progress.js, src/ProjectCoordinator.jsx, src/project-coordinator.css, and tests/program-progress.test.js. Their current contracts and callers must be inspected.'};
+ const recovery=recoveryForMissingSource({job,result,manifest:m});
+ assert.equal(recovery.status,'pending');
+ assert.deepEqual(recovery.requiredSourceFiles,['server/program-progress.js','src/ProjectCoordinator.jsx','src/project-coordinator.css','tests/program-progress.test.js']);
+ assert.equal(recoveryForMissingSource({job,result:{approved:false,summary:'Reject: server/sales.js has a missing authorization check.'},manifest:m}),null);
+ assert.equal(recoveryForMissingSource({job,result:{approved:false,summary:'Reject: source module server/sales.js is missing an authorization check.'},manifest:m}),null);
+ assert.equal(recoveryForMissingSource({job,result:{approved:true,summary:result.summary},manifest:m}),null);
+});

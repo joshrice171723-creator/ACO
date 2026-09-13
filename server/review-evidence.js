@@ -8,7 +8,7 @@ export function requiredSourcePaths(...values){
  const paths=[];
  const visit=value=>{
   if(typeof value==='string'){
-   for(const match of value.matchAll(/(?:^|[\s"'`(\[])((?:src|server|tests|apps|agent-playbooks)\/[\w/.-]+\.(?:js|jsx|ts|tsx|css|rb|md))(?=[:\s"'`),\]]|$)/g))if(sourcePath(match[1])&&!paths.includes(match[1]))paths.push(match[1]);
+   for(const match of value.matchAll(/(?:^|[\s"'`(\[])((?:src|server|tests|apps|agent-playbooks)\/[\w/.-]+\.(?:js|jsx|ts|tsx|css|rb|md))(?=[:\s"'`),\]]|\.(?:\s|$)|$)/g))if(sourcePath(match[1])&&!paths.includes(match[1]))paths.push(match[1]);
   }else if(Array.isArray(value))value.slice(0,100).forEach(visit);
   else if(value&&typeof value==='object')for(const key of ['requiredSourceFiles','evidence','deliverable','summary','blocker','feedback','sourceEvidence','files','result'])visit(value[key]);
  };
@@ -50,7 +50,11 @@ export function reviewContract(data,manifest){
 }
 
 export function recoveryForMissingSource({job,result,manifest,previous=null}){
- const requiredSourceFiles=requiredSourcePaths(result?.requiredSourceFiles||[],result?.blocker||'');
+ // Older review schemas put the missing-input explanation in summary alone.
+ // Recover explicit missing-source reports without treating ordinary code findings as input requests.
+ const summary=typeof result?.summary==='string'?result.summary:'';
+ const missingSourceSummary=/(?:\b(?:source|modules?|files?|callers?|contracts?)\b[^.!?\n]{0,100}\b(?:unavailable|not supplied|not provided)|\b(?:missing|unavailable)\s+(?:(?:essential|required|requested)\s+)?(?:source(?:\s+(?:modules?|files?))?|modules?|files?|callers?|contracts?)\b)/i.test(summary)?summary.replace(/[—–]/g,' '):'';
+ const requiredSourceFiles=requiredSourcePaths(result?.requiredSourceFiles||[],result?.blocker||'',missingSourceSummary);
  if(!requiredSourceFiles.length||!(result?.blocked===true||result?.approved===false))return null;
  const fingerprint=digest({stage:job.improvementStage||job.programStage,requiredSourceFiles,evidenceHash:manifest?.evidenceHash||null});
  const supplied=new Set((manifest?.repositories||[]).flatMap(repo=>(repo.files||[]).map(file=>file.path)));

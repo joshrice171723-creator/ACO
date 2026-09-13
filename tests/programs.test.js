@@ -152,6 +152,7 @@ test('large task evidence survives review corrections and follows the dependency
 
 test('program code stages receive bounded completed dependency requirements within the current owner and revision',async t=>{
  const f=fixture(t),p=await plan(f,[task('requirements'),task('contract'),task('unrelated'),task('build',{kind:'build',agentId:'builder',dependsOn:['requirements','contract']})]);
+ const git=args=>execFileSync('git',args,{cwd:f.root,stdio:'pipe'});git(['init']);git(['config','user.name','Synthetic reviewer']);git(['config','user.email','reviewer@example.invalid']);mkdirSync(join(f.root,'src'));writeFileSync(join(f.root,'src/example.js'),'export const label="Original";\n');git(['add','src/example.js']);git(['commit','-m','Synthetic review source']);
  const requirement='HEAD_REQUIREMENT\n'+'Required behavior. '.repeat(1100)+'\nTAIL_REQUIREMENT';
  await completeTask(f,p,'requirements',result({summary:'Approved synthetic product requirements.',deliverable:requirement,evidence:['Synthetic requirement source']}));
  await completeTask(f,p,'contract',result({deliverable:'HEAD_CONTRACT\n'+'Contract facts. '.repeat(1400)+'\nTAIL_CONTRACT',evidence:['Synthetic contract source']}));
