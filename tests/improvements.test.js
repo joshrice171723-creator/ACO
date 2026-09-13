@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,symlinkSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {openStore} from '../server/store.js';
 import {createImprovement,scheduleImprovements,finishImprovement,improvementContext,improvementsRouter} from '../server/improvements.js';
-import {editable,applyEngineering,prepareEngineering,sealEngineering,mergeEngineering} from '../server/engineering.js';
+import {editable,applyEngineering,applyEngineeringEdits,prepareEngineering,sealEngineering,mergeEngineering} from '../server/engineering.js';
 
 test('the full employee workflow produces tested code and an Atlas-approved commit',async t=>{
  const {root,store,sales}=fixture(t);const git=repo(root);
@@ -26,13 +26,32 @@ test('the full employee workflow produces tested code and an Atlas-approved comm
  await assert.rejects(finish({summary:'Saved build is blocked',blocked:true,blocker:'The saved diff still needs a prerequisite.'}),/The saved diff still needs a prerequisite/);
  store.put('improvements',{...store.get('improvements',idea.id),diffHash:null});
  assert.equal(store.get('improvements',idea.id).status,'build');assert.equal(store.list('jobs').length,jobCount);assert.match(readFileSync(join(approvedRecord.workspace,'src/example.js'),'utf8'),/old/);
- const built=await finish({summary:'Changed label',files:[{path:'src/example.js',content:'export const label="Call next";\n'}]});assert.equal(built.status,'test');assert.equal(built.checks.passed,true,built.checks.summary);
+ const built=await finish({summary:'Changed label',edits:[{path:'src/example.js',oldText:'export const label="old";',newText:'export const label="Call next";'}]});assert.equal(built.status,'test');assert.equal(built.checks.passed,true,built.checks.summary);
  assert.equal((await finish({summary:'Checked the diff and passing command',approved:true})).status,'accept');
  const accepted=await finish({summary:'Acceptance met',approved:true});assert.equal(accepted.status,'ready');assert.match(accepted.commit,/^[a-f0-9]{40}$/);assert.match(readFileSync(join(root,'src/example.js'),'utf8'),/old/);assert.deepEqual(accepted.history.map(h=>h.stage),['discover','review','build','test','accept']);
 });
 
 function fixture(t){const root=mkdtempSync(join(tmpdir(),'astra-improvement-')),store=openStore(join(root,'state.sqlite'));const founder=store.add('users',{name:'Synthetic Founder',role:'owner'}),sales=store.add('users',{name:'Synthetic Sales',role:'sales'});store.set('improvements:mandate',{enabled:true,ownerId:founder.id,maxDaily:3,intervalHours:4});t.after(()=>store.db.close());return {root,store,founder,sales};}
 function repo(root){const git=args=>execFileSync('git',args,{cwd:root,windowsHide:true,stdio:'pipe'}).toString().trim();git(['init']);git(['config','user.name','Synthetic Test']);git(['config','user.email','test@example.invalid']);mkdirSync(join(root,'src'));writeFileSync(join(root,'src/example.js'),'export const label="old";\n');writeFileSync(join(root,'.gitignore'),'.runtime/\nstate.sqlite*\nnode_modules/\n');git(['add','.']);git(['commit','-m','Synthetic base']);return git;}
+
+test('exact edits are scoped, reject stale or ambiguous text before writing, and support approved new files',async t=>{
+ const {root,store,sales}=fixture(t);repo(root);const idea=createImprovement(store,sales,{title:'Synthetic edits',description:'Change one label'}),record={...idea,plan:{files:['src/example.js','src/new.js']},...await prepareEngineering(root,idea.id)};
+ const file=join(record.workspace,'src/example.js'),original='export const label="old";\r\nexport const other="old";\n';writeFileSync(file,original);
+ const good={path:'src/example.js',oldText:'export const label="old";',newText:'export const label="clear";'};
+ for(const invalid of [{path:'src/example.js',oldText:'export const',newText:'ambiguous'},{...good,oldText:'absent'}, {...good,oldText:''},{...good,path:'server/store.js'},{...good,path:'src/unapproved.js'},{...good,path:'../outside.js'}]){
+  await assert.rejects(applyEngineeringEdits(root,record,[{...good,newText:'export const label="temporary";'},invalid]));assert.equal(readFileSync(file,'utf8'),original);
+ }
+ await assert.rejects(applyEngineeringEdits(root,record,Array(65).fill(good)),/64 exact text edits/);
+ const change=await applyEngineeringEdits(root,record,[good,{path:'src/new.js',oldText:'',newText:'export const added=true;\n'}]);
+ assert.match(change.diff,/label="clear"/);assert.deepEqual(new Set(change.changedFiles),new Set(['src/example.js','src/new.js']));assert.equal(readFileSync(file,'utf8'),'export const label="clear";\r\nexport const other="old";\n');assert.match(readFileSync(join(root,'src/example.js'),'utf8'),/old/);
+});
+
+test('neither edit format follows dangling links outside the selected checkout',async t=>{
+ const {root,store,sales}=fixture(t);repo(root);const idea=createImprovement(store,sales,{title:'Synthetic dangling link',description:'Do not follow links'}),record={...idea,plan:{files:['src/linked/new.js']},...await prepareEngineering(root,idea.id)},outside=join(root,'uncreated-outside');
+ try{symlinkSync(outside,join(record.workspace,'src/linked'),'junction');}catch(error){if(['EPERM','EACCES','ENOSYS'].includes(error.code)){t.skip('Local link creation unavailable');return;}throw error;}
+ await assert.rejects(applyEngineeringEdits(root,record,[{path:'src/linked/new.js',oldText:'',newText:'export const bad=true;'}]),/Linked files/);
+ await assert.rejects(applyEngineering(root,record,[{path:'src/linked/new.js',content:'export const bad=true;'}]),/Linked files/);assert.equal(existsSync(outside),false);
+});
 test('employee reports deduplicate and scheduler delegates discovery once',t=>{const {store,sales}=fixture(t);const a=createImprovement(store,sales,{title:'Call help',description:'Make phone numbers easier to find.'});assert.equal(createImprovement(store,sales,{title:a.title,description:a.description}).id,a.id);scheduleImprovements(store);scheduleImprovements(store);assert.equal(store.list('jobs').length,1);assert.equal(store.list('jobs')[0].agentId,'product');assert.equal(store.get('improvements',a.id).status,'discover');});
 test('pauses, disabled founder and daily cap prevent autonomous work',t=>{const {store,founder}=fixture(t);store.set('paused',true);scheduleImprovements(store);assert.equal(store.list('jobs').length,0);store.set('paused',false);store.put('users',{...founder,disabled:true});scheduleImprovements(store);assert.equal(store.list('jobs').length,0);store.put('users',founder);store.set('improvements:mandate',{enabled:true,ownerId:founder.id,maxDaily:0,intervalHours:4});scheduleImprovements(store);assert.equal(store.list('jobs').length,0);});
 test('discovery advances to Atlas only with bounded testable plan and cannot replay',async t=>{const {root,store,sales}=fixture(t);repo(root);createImprovement(store,sales,{title:'Clear label',description:'Explain the next step.'});scheduleImprovements(store);const job=store.list('jobs')[0];store.put('jobs',{...job,status:'running'});await assert.rejects(finishImprovement(store,root,job,JSON.stringify({summary:'Change auth',plan:'x',acceptance:['x'],files:['server/policy.js']})),/permitted/);await finishImprovement(store,root,job,JSON.stringify({summary:'Clear wording',plan:'Rename the label',acceptance:['Label explains next step'],files:['src/example.js']}));assert.equal(store.get('improvements',job.improvementId).status,'review');assert.equal(store.list('jobs').at(-1).agentId,'ceo');await assert.rejects(finishImprovement(store,root,job,'{}'),/changed/);});

@@ -43,6 +43,27 @@ test('structured research documents reach independent review without granting ac
  await schedulePrograms(f.store,f.root);assert.equal(current(f,p,'research').status,'reviewing');
 });
 
+test('review context distinguishes normalized evidence from consumed response fields',async t=>{
+ const f=fixture(t),p=await plan(f,[task('research')]);await schedulePrograms(f.store,f.root);
+ finish(f,f.store.get('jobs',current(f,p,'research').jobId),result({blocked:false,blocker:null}));await schedulePrograms(f.store,f.root);
+ const job=f.store.get('jobs',current(f,p,'research').jobId),context=programContext(f.store,job);
+ assert.equal(Object.hasOwn(context.data.task.result,'blocked'),false);assert.equal(Object.hasOwn(context.data.task.result,'blocker'),false);
+ assert.match(context.instruction,/normalized task\.result, not the original response envelope/);assert.match(context.instruction,/do not reject work because these fields/);assert.match(context.instruction,/Still reject missing substantive requirements/);
+ finish(f,job,{approved:false,summary:'The comparison omits a required source-backed price.'});assert.equal(current(f,p,'research').status,'pending');
+ await completeTask(f,p,'research');assert.equal(current(f,p,'research').status,'completed');assert.equal(f.store.list('emails').length,0);
+});
+
+test('reviewed conditional drafts with no eligible recipients do not invent mail or fulfill required decisions and actions',async t=>{
+ const f=fixture(t),p=await plan(f,[task('eligible_drafts',{kind:'draft',agentId:'sales',description:'Prepare drafts only for eligible recipients in the supplied candidate list.',acceptance:['Assess every supplied candidate and draft only for eligible recipients, or document why none qualify.']}),task('decision',{kind:'decision',agentId:'ceo'}),task('send',{kind:'external'})]);
+ await schedulePrograms(f.store,f.root);const work=f.store.get('jobs',current(f,p,'eligible_drafts').jobId),context=programContext(f.store,work);
+ assert.match(context.instruction,/zero eligible recipients can be a complete documented result/);assert.match(context.instruction,/Missing evidence that prevents a required eligibility assessment remains a real gap/);
+ const none=result({summary:'No eligible recipients in the complete synthetic list.',deliverable:'Both supplied candidates were assessed: Alpha is suppressed and Beta already received the same outreach. Eligible recipients: 0. No draft was created or message sent.',evidence:['Synthetic complete candidate list: Alpha suppressed; Beta contacted.'],blocked:false,blocker:null});
+ finish(f,work,none);assert.equal(current(f,p,'eligible_drafts').status,'review_pending');assert.equal(f.store.list('emails').length,0);await schedulePrograms(f.store,f.root);
+ const review=f.store.get('jobs',current(f,p,'eligible_drafts').jobId);assert.notEqual(review.agentId,work.agentId);assert.match(programContext(f.store,review).instruction,/does not waive any other acceptance criterion/);
+ finish(f,review,{approved:true,summary:'Every supplied candidate has an evidenced exclusion and the conditional drafting criteria are satisfied.'});assert.equal(current(f,p,'eligible_drafts').status,'completed');
+ await completeTask(f,p,'decision',none);await completeTask(f,p,'send',none);assert.equal(current(f,p,'decision').status,'needs_input');assert.equal(current(f,p,'send').status,'waiting_external');assert.equal(f.store.list('emails').length,0);
+});
+
 test('cycles, missing dependencies, invalid owners, and duplicate tasks cannot dispatch',()=>{
  for(const tasks of [[task('a',{dependsOn:['a']})],[task('a',{dependsOn:['missing']})],[task('a'),task('a')],[task('a',{agentId:'invented'})],[task('a',{dependsOn:['b']}),task('b',{dependsOn:['a']})]])assert.throws(()=>validatePlan({tasks}));
 });

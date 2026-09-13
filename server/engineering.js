@@ -64,15 +64,44 @@ function checkWorkspace(root,caseRecord){
  return expected;
 }
 export async function engineeringContext(root,record){return sourceSnapshot(record.workspace?checkWorkspace(root,record):root,[...(record.plan?.files||[]),...(record.requestedSource||[])],record.projectId||'astra',record.description||'');}
+function engineeringTarget(workspace,path){
+ const target=resolve(workspace,path);if(!target.startsWith(workspace+sep))throw Error('File is outside the selected project.');
+ let parent=target;while(parent!==workspace){
+  let entry;try{entry=lstatSync(parent);}catch(error){if(error.code!=='ENOENT')throw error;}
+  if(entry?.isSymbolicLink())throw Error('Linked files cannot be changed.');parent=dirname(parent);
+ }
+ return target;
+}
+function rawTextOffset(content,normalizedOffset){let raw=0;for(let n=0;n<normalizedOffset;n++,raw++)if(content[raw]==='\r'&&content[raw+1]==='\n')raw++;return raw;}
+export async function applyEngineeringEdits(root,record,edits,signal){
+ const workspace=checkWorkspace(root,record),files=new Map();let size=0;
+ if(!Array.isArray(edits)||!edits.length||edits.length>64)throw Error('Return one to 64 exact text edits within the approved files.');
+ for(const edit of edits){
+  if(!edit||!editable(edit.path,record.projectId)||!record.plan?.files?.includes(edit.path)||typeof edit.oldText!=='string'||typeof edit.newText!=='string'||(size+=edit.oldText.length+edit.newText.length)>240000)throw Error('The edits exceed the approved code boundary.');
+  const target=engineeringTarget(workspace,edit.path);
+  if(!files.has(edit.path)){
+   if(files.size>=8)throw Error('Edit at most eight approved files.');
+   const exists=existsSync(target),content=exists?readFileSync(target,'utf8'):'';
+   files.set(edit.path,{path:edit.path,content,exists});
+  }
+  const file=files.get(edit.path),oldText=edit.oldText.replace(/\r\n/g,'\n'),normalized=file.content.replace(/\r\n/g,'\n');
+  if(!oldText){if(file.exists)throw Error('An existing file needs nonempty matching text.');file.content=edit.newText;file.exists=true;continue;}
+  const index=normalized.indexOf(oldText);
+  if(index<0||normalized.indexOf(oldText,index+1)!==-1)throw Error('The edit for '+edit.path+' must match exactly once. Refresh the source and include unique surrounding text.');
+  const start=rawTextOffset(file.content,index),end=rawTextOffset(file.content,index+oldText.length),ending=file.content.slice(start,end).match(/\r\n|\n/)?.[0]||file.content.match(/\r\n|\n/)?.[0]||'\n';
+  const newText=edit.newText.replace(/\r\n/g,'\n').replace(/\n/g,ending);
+  file.content=file.content.slice(0,start)+newText+file.content.slice(end);file.exists=true;
+ }
+ // Validate every edit in memory before the existing executor writes or stages any file.
+ return applyEngineering(root,record,[...files.values()].map(file=>({path:file.path,content:file.content})),signal);
+}
 export async function applyEngineering(root,record,files,signal){
  const workspace=checkWorkspace(root,record);
  if(!Array.isArray(files)||!files.length||files.length>8)throw Error('Forge must return one to eight complete changed files.');
  const seen=new Set();let total=0;
  for(const file of files){
   if(!editable(file.path,record.projectId)||typeof file.content!=='string'||seen.has(file.path)||(total+=file.content.length)>240000)throw Error('The change exceeds the approved code boundary.');
-  seen.add(file.path);const target=resolve(workspace,file.path);
-  if(!target.startsWith(workspace+sep))throw Error('File is outside the selected project.');
-  let parent=target;while(parent!==workspace){if(existsSync(parent)&&lstatSync(parent).isSymbolicLink())throw Error('Linked files cannot be changed.');parent=dirname(parent);}
+  seen.add(file.path);engineeringTarget(workspace,file.path);
  }
  for(const file of files){const target=resolve(workspace,file.path);mkdirSync(dirname(target),{recursive:true});writeFileSync(target,file.content);}
  await command(workspace,'git',['add','--',...files.map(f=>f.path)],signal);
