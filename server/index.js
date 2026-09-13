@@ -19,6 +19,7 @@ import {salesRouter} from './sales.js';
 import {targetingRouter} from './targeting.js';
 import {improvementsRouter} from './improvements.js';
 import {programsRouter,retryProgramJob,migrateProgramOwner} from './programs.js';
+import {metaClinicPortfolioRouter} from './meta-clinic-portfolio.js';
 import {projectAccessRouter} from './project-access.js';
 import {libraryInfo,readLibrary} from './libraries.js';
 import {usageReport} from './usage.js';
@@ -90,6 +91,7 @@ app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({
 app.use('/api/sales/targeting',targetingRouter({store}));
 app.use('/api/improvements',improvementsRouter({store,root}));
 app.use('/api/programs',programsRouter({store}));
+app.use('/api/meta-clinic-portfolio',metaClinicPortfolioRouter({store}));
 app.use('/api/project-access',projectAccessRouter({store}));
 app.use('/api/sales',salesRouter({store}));
 app.use('/api/jobs',handoffRouter({store}));
