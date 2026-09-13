@@ -1,5 +1,13 @@
 # Local verification — September 12, 2026
 
+## Consolidated company navigation
+
+- Founder sidebar now has Overview, People & AI, Sales, Vendors, Work and Company memory, with Settings at the bottom. Sales groups accounts, discovery, targeting/pilots and guided help. Work groups assignments, email review, meetings and activity. Company usage is under Overview, with reported input/output/cached counters and targeting-review links on the overview itself.
+- Lou has My day, Sales, Work and My team. Shared memory remains reachable under My team; Nova's usage is available in its profile. Existing server authorization and act-as credential restrictions are unchanged.
+- Agent profiles have Conversations, Files & outputs, Plans, Tools & activity and scoped Usage. Patch's Recovery tab requires manager access outside act-as. Existing Get help from Patch routing opens that profile's recovery tab.
+- `npm run check` passed, including the production build. Navigation mappings were checked for all seven existing roles. The delegated profile implementation passed eight focused tests and synthetic browser checks.
+- Live browser checks exercised founder Sales/Work tabs, targeting, Patch recovery and scoped usage, Lou's four-item navigation, mobile discovery, My team memory access and return to founder. Desktop and 390px layouts were inspected; the browser error log was empty. No AI jobs, approvals, outbound messages or recovery actions were executed during these checks.
+
 ## Conversation continuation and founder selector
 
 - Replaced duplicate founder choices with one full-company workspace entry; only non-owner employees appear as act-as choices. Historical local setup records remain intact.
