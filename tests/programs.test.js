@@ -49,6 +49,36 @@ test('full code access routes each reviewed build to its declared repository',as
  const improvement=f.store.get('improvements',current(f,p,'meta_build').improvementId);assert.equal(improvement.projectId,'meta-clinic');
 });
 
+test('source inspection retains its selected repository through dispatch and independent review',async t=>{
+ const f=fixture(t),p=program(f,{codeProjectId:'all'});await schedulePrograms(f.store,f.root);
+ finish(f,f.store.list('jobs')[0],{summary:'Inspect the product source.',tasks:[task('inspect',{agentId:'product',projectId:'meta-clinic'})]});
+ await schedulePrograms(f.store,f.root);let assigned=f.store.get('jobs',current(f,p,'inspect').jobId);assert.equal(assigned.projectId,'meta-clinic');
+ assert.equal(programContext(f.store,assigned).data.task.projectId,'meta-clinic');
+ finish(f,assigned,result());await schedulePrograms(f.store,f.root);assigned=f.store.get('jobs',current(f,p,'inspect').jobId);
+ assert.equal(assigned.agentId,'ceo');assert.equal(assigned.projectId,'meta-clinic');
+ for(const [agentId,projectId,access] of [['product','meta-clinic','astra'],['product','astra',null],['sales','astra','all'],['product','unlisted','all']])assert.throws(()=>validatePlan({tasks:[task('inspect',{agentId,projectId})]},access),/Source inspection|source inspection/);
+ assert.equal(validatePlan({tasks:[task('public_research',{agentId:'sales'})]},'all')[0].projectId,null);
+});
+
+test('program outreach context includes bounded owned history without provider or other-owner records',async t=>{
+ const f=fixture(t),account=f.store.add('accounts',{ownerId:f.user.id,name:'Synthetic clinic',email:'clinic@example.invalid',notes:'N'.repeat(700),accessToken:'secret-account'});
+ f.store.add('accounts',{ownerId:'other-founder',name:'Private other organization'});
+ f.store.add('emails',{ownerId:f.user.id,accountId:account.id,to:'clinic@example.invalid',subject:'Prior synthetic outreach',status:'sent',body:'Sent synthetic message.',providerSession:'secret-provider'});
+ f.store.add('emails',{ownerId:'other-founder',to:'other@example.invalid',subject:'Private message',status:'sent'});
+ f.store.add('replies',{ownerId:f.user.id,accountId:account.id,from:'clinic@example.invalid',subject:'Re: prior outreach',body:'Synthetic reply',rawProvider:{token:'secret-reply'}});
+ const p=program(f);await schedulePrograms(f.store,f.root);let context=programContext(f.store,f.store.list('jobs')[0]);
+ assert.equal(context.data.businessRecords.accounts.length,1);assert.equal(context.data.businessRecords.emails[0].status,'sent');assert.equal(context.data.businessRecords.replies.length,1);
+ assert.equal(context.data.businessRecords.accounts[0].notesTruncated,true);assert.match(context.data.businessRecords.coverage,/not a search of the connected mailbox/);
+ assert.doesNotMatch(JSON.stringify(context),/secret-account|secret-provider|secret-reply|Private other|Private message/);
+ finish(f,f.store.list('jobs')[0],{summary:'Research outreach.',tasks:[task('outreach'),task('code_review',{agentId:'product'})]});await schedulePrograms(f.store,f.root);
+ context=programContext(f.store,f.store.get('jobs',current(f,p,'outreach').jobId));assert.equal(context.data.businessRecords.emails[0].subject,'Prior synthetic outreach');
+ assert.equal(programContext(f.store,f.store.get('jobs',current(f,p,'code_review').jobId)).data.businessRecords,undefined);
+ finish(f,f.store.get('jobs',current(f,p,'outreach').jobId),result());await schedulePrograms(f.store,f.root);
+ assert.equal(programContext(f.store,f.store.get('jobs',current(f,p,'outreach').jobId)).data.businessRecords.emails.length,1);
+ for(let i=0;i<85;i++)f.store.add('emails',{ownerId:f.user.id,to:'clinic@example.invalid',subject:'Synthetic '+i,status:'draft'});
+ context=programContext(f.store,f.store.get('jobs',current(f,p,'outreach').jobId));assert.deepEqual(context.data.businessRecords.counts.emails,{total:86,included:80,truncated:true});
+});
+
 test('duplicate submissions and duplicate outputs do not create duplicate tasks or emails',async t=>{
  const f=fixture(t),p=program(f);assert.equal(program(f).id,p.id);assert.throws(()=>program(f,{brief:'Changed payload'}),/identifier/);
  await schedulePrograms(f.store,f.root);await schedulePrograms(f.store,f.root);assert.equal(f.store.list('jobs').length,1);
@@ -74,6 +104,20 @@ test('revised guidance invalidates downstream reviews and exact email approvals'
  resolveProgramTask(f.store,f.user,p.id,'a',{action:'revise',note:'Use the corrected synthetic assumptions.',revision:a.revision});
  assert.equal(current(f,p,'a').status,'pending');assert.equal(current(f,p,'email').status,'pending');assert.equal(current(f,p,'email').review,null);assert.equal(f.store.get('emails',e.emailId).status,'rejected');
  assert.throws(()=>resolveProgramTask(f.store,f.user,p.id,'a',{action:'revise',note:'Old instruction.',revision:a.revision}),/changed/);
+});
+
+test('large task evidence survives review corrections and follows the dependency handoff',async t=>{
+ const f=fixture(t),p=await plan(f,[task('inventory'),task('outreach',{dependsOn:['inventory']})]);
+ const note='Recovered synthetic source record. '.repeat(900)+'FINAL_EVIDENCE_MARKER';
+ resolveProgramTask(f.store,f.user,p.id,'inventory',{action:'revise',revision:1,note});
+ await schedulePrograms(f.store,f.root);let work=current(f,p,'inventory');
+ assert.equal(programContext(f.store,f.store.get('jobs',work.jobId)).data.task.sourceEvidence,note);
+ finish(f,f.store.get('jobs',work.jobId),result());await schedulePrograms(f.store,f.root);work=current(f,p,'inventory');
+ finish(f,f.store.get('jobs',work.jobId),{approved:false,summary:'Keep the source records and correct the analysis.'});
+ assert.equal(current(f,p,'inventory').sourceEvidence,note);assert.notEqual(current(f,p,'inventory').feedback,note);
+ await completeTask(f,p,'inventory');await schedulePrograms(f.store,f.root);
+ const handoff=programContext(f.store,f.store.get('jobs',current(f,p,'outreach').jobId));assert.equal(handoff.data.dependencies[0].sourceEvidence,note);assert.equal(handoff.data.dependencies[0].sourceEvidenceTruncated,false);
+ assert.throws(()=>resolveProgramTask(f.store,f.user,p.id,'inventory',{action:'revise',revision:current(f,p,'inventory').revision,note:'x'.repeat(100001)}),/100000/);
 });
 
 test('a blocked branch does not stop other work; founder decisions include recorded evidence',async t=>{

@@ -6,7 +6,7 @@ import {createJob} from './jobs.js';
 import {now} from './store.js';
 import {startProgramImprovement} from './improvements.js';
 import {mergeEngineering} from './engineering.js';
-import {projectRoot} from './projects.js';
+import {projectRoot,defaultProjectAgents} from './projects.js';
 
 const kinds=['research','draft','decision','external','build','self_improvement'];
 const live=['queued','running'];
@@ -72,6 +72,11 @@ export function validatePlan(value,codeProjectId='astra'){
    if(t.projectId&&t.projectId!=='astra')fail(400,'Self improvements target Astra only.');
    projectId='astra';
   }
+  if(!['build','self_improvement'].includes(t.kind)&&t.projectId){
+   if(!['astra','meta-clinic'].includes(t.projectId)||!codeProjectId||(codeProjectId!=='all'&&t.projectId!==codeProjectId))fail(400,'Source inspection must use a project selected for this program.');
+   if(!defaultProjectAgents.includes(t.agentId))fail(400,'Assign source inspection to Atlas, Sage, Forge, Scout, or Patch. Sales research uses public sources.');
+   projectId=t.projectId;
+  }
   return {key,title:required(t.title,160),description:required(t.description,4000),agentId:t.agentId,kind:t.kind,projectId,dependsOn:[...new Set(t.dependsOn)],acceptance:t.acceptance.map(a=>required(a,600)),due:t.due?required(t.due,100):null,status:'pending',revision:1,attempts:0,jobId:null};
  });
  const visited=new Set(),visiting=new Set();
@@ -85,17 +90,36 @@ const reviewInstruction=`Independently review this exact work against its accept
 
 export function programContext(store,job){
  if(!job.programId)return null;const {p,task}=currentJob(store,job);
- const instruction=job.programStage==='plan'?planInstruction:job.programStage==='review'?reviewInstruction:workInstruction;
+ const instruction=(job.programStage==='plan'?planInstruction:job.programStage==='review'?reviewInstruction:workInstruction)+' Source-inspection research may specify projectId from the available code projects when assigned to Atlas, Sage, Forge, Scout, or Patch. Sales and vendor public research should omit projectId to retain web research tools. Every new outgoing email draft must begin: “I’m Joshua Rice’s AI assistant, reaching out on his behalf.” Check supplied business records and disclose incomplete sent-mail coverage; missing records do not establish that outreach is new.';
+ const evidenceLimit=Math.floor(100000/Math.max(1,task?.dependsOn.length||0));
  const data={project:{title:p.title,brief:p.brief,codeProjectId:p.codeProjectId,availableCodeProjects:p.codeProjectId==='all'?['astra','meta-clinic']:p.codeProjectId?[p.codeProjectId]:[]},teammates:team.map(({id,name,mission})=>({id,name,mission})),task,
-  dependencies:task?p.tasks.filter(t=>task.dependsOn.includes(t.key)).map(t=>({key:t.key,title:t.title,result:t.result,founderEvidence:t.founderEvidence,codeEvidence:t.codeEvidence})):[],
+  dependencies:task?p.tasks.filter(t=>task.dependsOn.includes(t.key)).map(t=>({key:t.key,title:t.title,result:t.result,founderEvidence:t.founderEvidence,codeEvidence:t.codeEvidence,sourceEvidence:(t.sourceEvidence||t.feedback)?.slice(0,evidenceLimit),sourceEvidenceTruncated:((t.sourceEvidence||t.feedback)?.length||0)>evidenceLimit})):[],
   previousFailure:job.error||job.retryReason||null};
+ if(!task||['sales','vendors','operations'].includes(task.agentId))data.businessRecords=programBusinessRecords(store,p.ownerId);
  return {instruction,data};
+}
+
+function programBusinessRecords(store,ownerId){
+ const limits={accounts:40,emails:80,replies:40};
+ const fields={accounts:['id','name','kind','contact','email','website','stage','notes'],emails:['id','accountId','to','subject','status','sentAt','updatedAt','body'],replies:['id','accountId','from','subject','receivedAt','updatedAt','snippet','body']};
+ const data={coverage:'Only founder-owned records saved in Astra are supplied. This is not a search of the connected mailbox or a complete sent-mail history. An absent match never proves no previous outreach. Verify recipient, organization, subject and existing threads before preparing outreach; disclose unavailable history and continue with research when verification is incomplete.',counts:{}};
+ for(const kind of Object.keys(limits)){
+  const records=store.list(kind).filter(r=>r.ownerId===ownerId).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
+  data.counts[kind]={total:records.length,included:Math.min(records.length,limits[kind]),truncated:records.length>limits[kind]};
+  data[kind]=records.slice(0,limits[kind]).map(record=>{
+   const selected={};
+   for(const key of fields[kind])if(typeof record[key]==='string'){const value=record[key];selected[key]=value.slice(0,['body','notes','snippet'].includes(key)?500:300);if(value.length>selected[key].length)selected[key+'Truncated']=true;}
+   if(kind==='accounts')selected.doNotContact=store.suppressed(record.email||'');
+   return selected;
+  });
+ }
+ return data;
 }
 
 function queue(store,p,task,stage){
  const agentId=stage==='plan'?'ceo':stage==='review'?(task.agentId==='ceo'?'product':'ceo'):task.agentId;
  if(store.setting('paused:'+agentId,false))return;
- const job=createJob(store,store.get('users',p.ownerId),{agentId,title:stage==='plan'?p.title:task.title,prompt:`Project: ${p.title}. ${stage==='plan'?'Plan the supplied checklist.':stage==='review'?'Review this exact deliverable.':task.description}`},{programId:p.id,programTaskKey:task?.key||null,programStage:stage,programRevision:p.revision,taskRevision:task?.revision||null});
+ const job=createJob(store,store.get('users',p.ownerId),{agentId,projectId:task?.projectId||null,title:stage==='plan'?p.title:task.title,prompt:`Project: ${p.title}. ${stage==='plan'?'Plan the supplied checklist.':stage==='review'?'Review this exact deliverable.':task.description}`},{programId:p.id,programTaskKey:task?.key||null,programStage:stage,programRevision:p.revision,taskRevision:task?.revision||null});
  if(task)saveTask(store,p,{...task,status:stage==='review'?'reviewing':'working',jobId:job.id});
  else store.put('programs',{...p,planJobId:job.id,planError:null});
  event(store,p,`Atlas assigned ${stage==='plan'?'project planning':task.title} to ${team.find(a=>a.id===agentId).name}`);
@@ -216,7 +240,7 @@ export function updateProgram(store,user,id,body){return transaction(store,()=>{
 export function resolveProgramTask(store,user,id,key,body){return transaction(store,()=>{
  let p=ownedProgram(store,user,id),task=p.tasks.find(t=>t.key===key);if(!task)fail(404,'Task not found.');
  if(p.status==='cancelled')fail(409,'Project was cancelled.');if(body.revision!==task.revision)fail(409,'Task changed. Review its current result.');
- const note=required(body.note,8000);
+ const note=required(body.note,100000);
  if(body.action==='confirm'){
   if(!['needs_input','waiting_external'].includes(task.status)||!['decision','external'].includes(task.kind)||!task.review?.approved)fail(409,'Only a reviewed decision or external outcome can be confirmed.');
   if(task.emailId)fail(409,'Send the exact draft through Email review. Its provider result completes this task automatically.');
@@ -229,7 +253,7 @@ export function resolveProgramTask(store,user,id,key,body){return transaction(st
   cancelTaskJobs(store,p,keys);
   for(const t of p.tasks.filter(t=>keys.has(t.key)&&t.improvementId)){const c=store.get('improvements',t.improvementId);if(c&&c.status!=='merged')store.put('improvements',{...c,status:'rejected',error:'Superseded by updated project guidance. The isolated evidence is retained.'});}
   for(const t of p.tasks.filter(t=>keys.has(t.key)&&t.emailId)){const e=store.get('emails',t.emailId);if(e)store.put('emails',{...e,status:'rejected',approvedBy:null,approvedAt:null});}
-  p=store.put('programs',{...p,status:p.status==='completed'?'active':p.status,completedAt:null,tasks:p.tasks.map(t=>keys.has(t.key)?{...t,status:'pending',revision:t.revision+1,attempts:0,jobId:null,result:null,resultHash:null,review:null,emailId:null,improvementId:null,codeEvidence:null,founderEvidence:null,completedAt:null,error:null,feedback:t.key===key?note:'An upstream result changed; redo this task against the new evidence.'}:t)});
+   p=store.put('programs',{...p,status:p.status==='completed'?'active':p.status,completedAt:null,tasks:p.tasks.map(t=>keys.has(t.key)?{...t,status:'pending',revision:t.revision+1,attempts:0,jobId:null,result:null,resultHash:null,review:null,emailId:null,improvementId:null,codeEvidence:null,founderEvidence:null,completedAt:null,error:null,sourceEvidence:t.key===key?note:t.sourceEvidence,feedback:t.key===key?note:'An upstream result changed; redo this task against the new evidence.'}:t)});
  }else fail(400,'Choose confirm or revise.');
  event(store,p,`Founder ${body.action==='confirm'?'recorded outcome for':'updated'} ${task.title}`);return p;
 });}

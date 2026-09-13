@@ -19,6 +19,11 @@ try{
  await page.getByRole('button',{name:'Let Atlas lead this project'}).click();await page.getByRole('heading',{name:'Synthetic launch checklist'}).waitFor();
  const step=()=>page.evaluate(async()=>{const response=await fetch('/fixture/step',{method:'POST'});if(!response.ok)throw Error(await response.text());});
  await step();await page.reload();await page.getByText('Compare synthetic vendor access',{exact:true}).waitFor();
+ const comparison=page.locator('details.project-task').filter({has:page.getByText('Compare synthetic vendor access',{exact:true})});await comparison.locator('summary').click();
+ const attachment=JSON.stringify({note:'Synthetic task evidence '.repeat(700),sentHistory:'not available'});
+ await comparison.getByLabel('Attach task evidence').setInputFiles({name:'synthetic-evidence.json',mimeType:'application/json',buffer:Buffer.from(attachment)});
+ await comparison.getByRole('button',{name:'Send guidance & continue'}).click();
+ const saved=await page.evaluate(async()=>await(await fetch('/fixture/programs')).json());assert.ok(saved.programs[0].tasks[0].feedback.endsWith(attachment));assert.ok(saved.programs[0].tasks[0].feedback.length>8000);
  await page.getByRole('button',{name:'Pause',exact:true}).click();await page.getByRole('button',{name:'Resume',exact:true}).waitFor();await page.getByRole('button',{name:'Resume',exact:true}).click();
  for(let i=0;i<4;i++)await step();await page.reload();
  const decision=page.locator('details.project-task').filter({has:page.getByText('Choose the synthetic vendor route',{exact:true})});await decision.locator('summary').click();
