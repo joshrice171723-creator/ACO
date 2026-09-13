@@ -6,6 +6,7 @@ import {projectInfo,projectRoot} from './projects.js';
 import {editable,engineeringContext,prepareEngineering,applyEngineering,applyEngineeringEdits,verifyEngineering,verifyEngineeringBaseline,sealEngineering,mergeEngineering} from './engineering.js';
 import {compareImprovementChecks} from './improvement-benchmarks.js';
 import {requiredSourcePaths,recoveryForMissingSource} from './review-evidence.js';
+import {team} from './team.js';
 
 const stages={discover:'product',review:'ceo',build:'builder',test:'qa',accept:'ceo'};
 const instructions={
@@ -33,7 +34,8 @@ export function independentReviewEvidence(store,record){
  if(review.reviewerAgentId&&review.reviewerAgentId!==job.agentId)return null;
  if(review.evidenceHash&&review.evidenceHash!==manifest.evidenceHash)return null;
  if(review.diffHash&&review.diffHash!==manifest.diffHash)return null;
- return {approved:true,summary:review.summary,reviewer:{agentId:job.agentId,jobId:job.id,evidenceHash:manifest.evidenceHash},diffHash:manifest.diffHash};
+ const reviewer=team.find(agent=>agent.id===job.agentId);
+ return {approved:true,summary:review.summary,reviewer:{agentId:job.agentId,name:reviewer.name,title:reviewer.title,jobId:job.id,evidenceHash:manifest.evidenceHash},diffHash:manifest.diffHash};
 }
 function queue(store,record,stage){
  const actor=assertMandate(store,record);

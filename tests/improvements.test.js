@@ -77,7 +77,8 @@ test('acceptance trusts only the saved QA review manifest and completed approval
   const record=store.add('improvements',{ownerId:founder.id,status:'accept',history:[],diffHash:recordDiff,testReview:{approved:true,summary:'MODEL_TEXT_CANNOT_NAME_THE_REVIEWER',...review}}),job=store.add('jobs',{ownerId,agentId,status,output,improvementId:record.id,improvementStage:'test',evidenceManifest:{evidenceHash:'qa-evidence',diffHash:manifestDiff}});
   return store.put('improvements',{...record,history:[{stage:'test',jobId:job.id}],testReview:{...record.testReview,reviewerJobId:job.id}});
  };
- const valid=setup();assert.deepEqual(independentReviewEvidence(store,valid),{approved:true,summary:'MODEL_TEXT_CANNOT_NAME_THE_REVIEWER',reviewer:{agentId:'qa',jobId:valid.testReview.reviewerJobId,evidenceHash:'qa-evidence'},diffHash:'exact-diff'});
+ const valid=setup();assert.deepEqual(independentReviewEvidence(store,valid),{approved:true,summary:'MODEL_TEXT_CANNOT_NAME_THE_REVIEWER',reviewer:{agentId:'qa',name:'Scout',title:'App Tester',jobId:valid.testReview.reviewerJobId,evidenceHash:'qa-evidence'},diffHash:'exact-diff'});
+ assert.equal(independentReviewEvidence(store,setup({review:{reviewerName:'MODEL_CLAIMED_NAME',reviewer:{name:'MODEL_CLAIMED_NAME'}}})).reviewer.name,'Scout');
  assert.equal(independentReviewEvidence(store,setup({review:{reviewerAgentId:'ceo'}})),null);
  assert.equal(independentReviewEvidence(store,setup({recordDiff:'new-diff'})),null);
  assert.equal(independentReviewEvidence(store,setup({agentId:'builder'})),null);
