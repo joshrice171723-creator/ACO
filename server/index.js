@@ -32,7 +32,7 @@ import {agentProfile,agentFile} from './agent-profile.js';
 import {heartbeatRouter,heartbeatSummary} from './heartbeats.js';
 import {createSupport} from './support.js';
 import {createGatewayControl} from './gateway-control.js';
-import {createServerRestart} from './server-restart.js';
+import {createServerRestart,closeServerForRestart} from './server-restart.js';
 import {createSourceReload} from './source-reload.js';
 import {viewUser,sessionUser as realSessionUser,assertLoginUser,previewMiddleware,mountDevUsers} from './dev-preview.js';
 export const root=fileURLToPath(new URL('../',import.meta.url));
@@ -68,7 +68,7 @@ const support=createSupport({store,root,health:worker.health,control:createGatew
 const serverRestart=createServerRestart({root,store,origin,production:process.argv.includes('--production'),enabled:local&&!process.env.ASTRA_DATA_DIR,
  onDrain(){if(support.busy||activeWrites>1)fail(409,'A local check or another request is in progress. Try restarting again shortly.');draining=true;worker.hold();support.stop();},
  onResume(){draining=false;worker.release();support.start();},
- onExit(){httpServer.close(()=>{worker.stop();store.db.close();process.exit(0);});httpServer.closeIdleConnections();}
+ onExit(){closeServerForRestart(httpServer,()=>{worker.stop();store.db.close();process.exit(0);});}
 });
 const googleReady=()=>!!(process.env.GOOGLE_CLIENT_ID&&process.env.GOOGLE_CLIENT_SECRET&&process.env.OWNER_EMAIL);
 const sourceReload=createSourceReload({root,enabled:local&&!process.env.ASTRA_DATA_DIR,isBusy:()=>activeWrites>0||support.busy,requestRestart:()=>serverRestart.request('source-update')});

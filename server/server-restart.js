@@ -3,6 +3,14 @@ import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fail} from './policy.js';
 
+// A stalled read must not keep the drained server alive forever. Admission has
+// already stopped new requests and checked that no jobs or writes are active.
+export function closeServerForRestart(server,onClosed,{graceMs=5000}={}){
+ const deadline=setTimeout(()=>server.closeAllConnections(),graceMs);
+ server.close(()=>{clearTimeout(deadline);onClosed();});
+ server.closeIdleConnections();
+}
+
 export function createServerRestart({root,store,enabled,origin,production,onDrain,onResume,onExit,spawnProcess=spawn,host=process,handshakeMs=10000}){
  let pending=false;
  function busy(){return store.list('jobs').some(j=>j.status==='running')||store.list('emails').some(e=>e.status==='sending')||store.list('meetings').some(m=>m.status==='Publishing');}
