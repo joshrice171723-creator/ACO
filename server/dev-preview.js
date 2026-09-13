@@ -18,14 +18,24 @@ function founder(req,local){
 }
 // Explicit reads prevent future token-bearing or side-effectful GET routes from
 // accidentally inheriting preview access. Express routes accept a trailing slash.
-const previewRead=/^\/api\/(?:session|dev\/users|overview|team|usage|replies|libraries(?:\/[^/]+\/notes)?|vault|audit|agents\/[^/]+\/profile)\/?$/i;
+const previewRead=/^\/api\/(?:session|dev\/users|overview|team|usage|replies|sales(?:\/targeting)?|libraries(?:\/[^/]+\/notes)?|vault|audit|agents\/[^/]+\/profile)\/?$/i;
+// Deliberately enumerate business endpoints: authentication, credentials, exports,
+// employee access changes and future endpoints must not inherit this authority.
+const actAsRoutes={
+ GET:/^\/api\/(?:session|dev\/users|overview|team|usage|audit|vault|replies|accounts|tasks|jobs|emails|meetings|libraries(?:\/[^/]+\/notes)?|agents\/[^/]+\/(?:profile|files\/[^/]+)|sales(?:\/targeting(?:\/(?:suggestions|[^/]+))?)?)\/?$/i,
+ POST:/^\/api\/(?:accounts|tasks|suppressions|meetings(?:\/[^/]+\/publish)?|jobs(?:\/[^/]+\/(?:retry|cancel))?|emails(?:\/[^/]+\/(?:approve|reject|send))?|mail\/sync|agents\/(?:pause|[^/]+\/(?:model|pause))|sales\/(?:searches|actions|candidates\/[^/]+\/(?:approve|dismiss)|targeting\/(?:suggestions|request|types\/[^/]+\/pilot|[^/]+\/approve)))\/?$/i,
+ PATCH:/^\/api\/(?:(?:accounts|tasks|meetings|emails)\/[^/]+|sales\/candidates\/[^/]+)\/?$/i,
+ PUT:/^\/api\/vault\/?$/i
+};
 export function previewMiddleware({store,local}){
  return (req,res,next)=>{
   res.set('Cache-Control','no-store');
   const principal=req.session?.userId?store.get('users',req.session.userId):null;
   if(principal?.devOnly&&/^\/(?:api\/local-login|auth\/google(?:\/callback)?)\/?$/i.test(req.path))assertLoginUser(principal);
-  req.actualUser=sessionUser(store,req);req.user=req.actualUser;req.preview=false;
+  req.actualUser=sessionUser(store,req);req.user=req.actualUser;req.preview=false;req.actingAs=false;
   const targetId=req.get('X-Astra-Preview-User');
+  const actingId=req.get('X-Astra-Act-As-User');
+  if(targetId!==undefined&&actingId!==undefined)fail(403,'Select either preview or act-as, not both.');
   if(targetId!==undefined){
    founder(req,local);
    if(!['GET','HEAD'].includes(req.method))fail(403,'Development preview is read-only.');
@@ -33,6 +43,21 @@ export function previewMiddleware({store,local}){
    if(!target||target.disabled||!roles.includes(target.role))fail(403,'Select an active user with a known role.');
    if(!previewRead.test(req.path))fail(403,'This endpoint is unavailable in development preview.');
    req.user=target;req.preview=true;
+  }
+  if(actingId!==undefined){
+   founder(req,local);
+   const target=store.get('users',actingId);
+   if(!target||target.disabled||!roles.includes(target.role))fail(403,'Select an active user with a known role.');
+   if(!actAsRoutes[req.method==='HEAD'?'GET':req.method]?.test(req.path))fail(403,'This endpoint is unavailable while acting as a user.');
+   req.user=target;req.actingAs=true;
+   if(!['GET','HEAD'].includes(req.method)){
+    // Capture before mounted routers change req.path. Never include query strings,
+    // bodies, credentials, or session contents in this additional business audit.
+    const actualUserId=req.actualUser.id,effectiveUserId=target.id,method=req.method,path=req.path;
+    res.once('finish',()=>{
+     if(res.statusCode>=200&&res.statusCode<300)store.log(actualUserId,'Acted as user',JSON.stringify({actualUserId,effectiveUserId,method,path}));
+    });
+   }
   }
   next();
  };
