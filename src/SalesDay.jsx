@@ -12,7 +12,7 @@ export default function SalesDay({data,api,onGo,onOpen,onHelp,onNova}){
  const next=calls[0],clinic=clinics.find(c=>c.phone)||clinics[0];
  async function report(e){e.preventDefault();setBusy(true);try{await api('/improvements','POST',{title:idea.slice(0,100),description:idea});setMessage('Your idea is saved. The team can work on it.');setIdea('');}catch(e){setMessage(e.message);}finally{setBusy(false);}}
  return <div className="sales-day">
-  <NovaWork jobs={data.jobs} paused={data.paused} onOpen={j=>onOpen('result',j)} onProfile={onNova}/>
+  <NovaWork jobs={data.jobs} paused={data.paused} agentPaused={data.team.find(a=>a.id==='sales')?.paused} available={data.activityAvailable} onOpen={j=>onOpen('result',j)} onProfile={onNova}/>
   <section className="sales-next"><div><h2>Let’s start your next conversation.</h2><p>Nova helps you get ready. You bring the people skills.</p></div>
    {next?<><h3>{next.title}</h3><p>{next.startsAt?new Date(next.startsAt).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'Pick a time for this call.'}</p><button className="btn primary" onClick={()=>onOpen('meetings',next)}><Phone size={18}/>Get ready for this call</button></>:clinic?<><h3>{clinic.name}</h3><p>{clinic.contact?`Ask for ${clinic.contact}.`:'Ask who chooses the clinic’s software.'}</p><button className="btn primary" onClick={()=>onHelp({action:'research',accountId:clinic.id})}>Help me talk to this clinic <ArrowRight size={18}/></button></>:<><h3>Find a clinic to talk to.</h3><p>Choose a place. Nova will help find clinics and phone numbers.</p><button className="btn primary" onClick={()=>onGo('discover')}><Search size={18}/>Find clinics</button></>}
   </section>
