@@ -7,6 +7,8 @@ import {openStore} from '../server/store.js';
 import {salesRouter,ingestSalesOutput} from '../server/sales.js';
 import {team} from '../server/team.js';
 import {targetingRouter} from '../server/targeting.js';
+import {continueJob,conversationHistory} from '../server/conversations.js';
+import {owned} from '../server/policy.js';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const store=openStore(':memory:');
 const user=store.add('users',{name:'Synthetic Sales Reviewer',email:'reviewer@example.org',role:'sales',title:'Synthetic fixture',disabled:false});
@@ -30,6 +32,9 @@ app.use((req,res,next)=>{if(origin&&req.headers.host!==new URL(origin).host)retu
 app.get('/api/session',(req,res)=>res.json({user,actualUser:user,localSetup:false,googleReady:false,preview:false}));
 app.get('/api/overview',(req,res)=>res.json({user,accounts:store.list('accounts'),tasks:[],meetings:store.list('meetings'),emails:[],jobs:store.list('jobs'),team:team.filter(a=>a.id==='sales').map(a=>({...a,model:'openai/gpt-5.6-luna',modelOptions:[{value:'openai/gpt-5.6-luna',label:'Luna'}],paused:false})),paused:false,gateway:{online:false,status:'Synthetic fixture — no gateway'}}));
 app.get('/api/replies',(req,res)=>res.json(store.list('replies')));
+const discussion=store.add('jobs',{ownerId:user.id,agentId:'sales',title:'Synthetic conversation',prompt:'Help me prepare a clinic introduction.',output:'Would you like a short introduction or a detailed overview?',status:'completed'});
+app.get('/api/jobs/:id/conversation',(req,res)=>{const current=owned(user,store.get('jobs',req.params.id));res.json({turns:[...conversationHistory(store,user,current),current],latestId:store.list('jobs').find(j=>j.parentJobId===current.id)?.id||current.id});});
+app.post('/api/jobs/:id/continue',(req,res)=>{const next=continueJob(store,user,req.params.id,req.body);res.status(202).json(next);});
 app.use('/api/sales/targeting',targetingRouter({store}));
 app.use('/api/sales',salesRouter({store}));
 app.use('/api',(req,res)=>res.status(404).json({error:'This route is outside the synthetic sales fixture.'}));

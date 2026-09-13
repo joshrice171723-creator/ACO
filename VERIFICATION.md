@@ -1,5 +1,13 @@
 # Local verification — September 12, 2026
 
+## Conversation continuation and founder selector
+
+- Replaced duplicate founder choices with one full-company workspace entry; only non-owner employees appear as act-as choices. Historical local setup records remain intact.
+- Added persistent linked follow-ups, readable earlier messages, latest-reply navigation, per-reply usage through the existing worker, request-id deduplication, pause checks and bounded context. Follow-ups retain the original agent/account/library but do not replay targeting or discovery imports or grant action authority.
+- Delegated 15 focused conversation tests passed, followed by 147 total tests and the production build. The local synthetic browser flow answered an AI question, queued the linked reply, refreshed, and recovered the original question and response. Synthetic verification did not call a provider or send external messages.
+- The live server was restarted with zero active jobs and returned HTTP 200. The result viewer labels a finished response as Response ready, not proof of a completed business action. Actual subscription inference for a follow-up has not been exercised in this check.
+- Conversation context stops explicitly at 20 earlier turns or 60000 characters instead of silently dropping history. This is not unlimited memory. Editing company targeting still uses its separate review/approval workflow.
+
 ## Latest delivery — guided sales, act-as and readable reports
 
 This section supersedes the earlier read-only-preview and unverified-Atlas-inference statements below; earlier entries describe their original checks.

@@ -13,6 +13,7 @@ import {googleClient} from './google.js';
 import {vaultFiles,readNote,saveNote} from './vault.js';
 import {createWorker} from './worker.js';
 import {createJob} from './jobs.js';
+import {continueJob,conversationHistory} from './conversations.js';
 import {salesRouter} from './sales.js';
 import {targetingRouter} from './targeting.js';
 import {libraryInfo,readLibrary} from './libraries.js';
@@ -90,7 +91,9 @@ for(const kind of Object.keys(fields)){
 app.post('/api/jobs',(req,res)=>{
  res.status(202).json(createJob(store,req.user,req.body));
 });
-app.post('/api/jobs/:id/retry',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(!['blocked','interrupted'].includes(j.status))fail(409,'Only blocked or interrupted jobs can be retried.');if(store.setting('paused',false))fail(409,'Resume AI work first.');if(store.setting('paused:'+j.agentId,false))fail(409,'Enable new runs for this agent before retrying');const result=store.put('jobs',{...j,status:'queued',error:null});store.log(req.user.id,'Retried AI work',j.id);res.json(result);});
+app.get('/api/jobs/:id/conversation',(req,res)=>{const job=owned(req.user,store.get('jobs',req.params.id));const turns=[...conversationHistory(store,req.user,job),job];let latest=job;const seen=new Set();while(!seen.has(latest.id)){seen.add(latest.id);const next=store.list('jobs').find(j=>j.parentJobId===latest.id&&j.status!=='cancelled');if(!next)break;latest=owned(req.user,next);}res.json({turns,latestId:latest.id});});
+app.post('/api/jobs/:id/continue',(req,res)=>res.status(202).json(continueJob(store,req.user,req.params.id,req.body)));
+app.post('/api/jobs/:id/retry',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(store.list('jobs').some(x=>x.parentJobId===j.id&&x.status!=='cancelled'))fail(409,'This assignment has a follow-up. Continue or retry the latest reply instead.');if(!['blocked','interrupted'].includes(j.status))fail(409,'Only blocked or interrupted jobs can be retried.');if(store.setting('paused',false))fail(409,'Resume AI work first.');if(store.setting('paused:'+j.agentId,false))fail(409,'Enable new runs for this agent before retrying');const result=store.put('jobs',{...j,status:'queued',error:null});store.log(req.user.id,'Retried AI work',j.id);res.json(result);});
 app.post('/api/jobs/:id/cancel',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(!['queued','running','blocked'].includes(j.status))fail(409,'Job already finished.');const result=store.put('jobs',{...j,status:'cancelled'});store.log(req.user.id,'Cancelled AI work',j.id);res.json(result);});
 app.post('/api/agents/pause',(req,res)=>{owner(req.user);if(req.body.paused)worker.pause();else worker.resume();store.log(req.user.id,req.body.paused?'Paused AI workforce':'Resumed AI workforce','team');res.json({paused:store.setting('paused',false)});});
 app.post('/api/agents/:id/pause',(req,res)=>{manager(req.user);if(!team.some(x=>x.id===req.params.id))fail(404,'Agent not found.');store.set(`paused:${req.params.id}`,!!req.body.paused);store.log(req.user.id,req.body.paused?'Paused new agent runs':'Enabled new agent runs',req.params.id);res.json({ok:true});});

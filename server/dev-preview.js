@@ -22,8 +22,8 @@ const previewRead=/^\/api\/(?:session|dev\/users|overview|team|usage|replies|sal
 // Deliberately enumerate business endpoints: authentication, credentials, exports,
 // employee access changes and future endpoints must not inherit this authority.
 const actAsRoutes={
- GET:/^\/api\/(?:session|dev\/users|overview|team|usage|audit|vault|replies|accounts|tasks|jobs|emails|meetings|libraries(?:\/[^/]+\/notes)?|agents\/[^/]+\/(?:profile|files\/[^/]+)|sales(?:\/targeting(?:\/(?:suggestions|[^/]+))?)?)\/?$/i,
- POST:/^\/api\/(?:accounts|tasks|suppressions|meetings(?:\/[^/]+\/publish)?|jobs(?:\/[^/]+\/(?:retry|cancel))?|emails(?:\/[^/]+\/(?:approve|reject|send))?|mail\/sync|agents\/(?:pause|[^/]+\/(?:model|pause))|sales\/(?:searches|actions|candidates\/[^/]+\/(?:approve|dismiss)|targeting\/(?:suggestions|request|types\/[^/]+\/pilot|[^/]+\/approve)))\/?$/i,
+ GET:/^\/api\/(?:session|dev\/users|overview|team|usage|audit|vault|replies|accounts|tasks|jobs(?:\/[^/]+\/conversation)?|emails|meetings|libraries(?:\/[^/]+\/notes)?|agents\/[^/]+\/(?:profile|files\/[^/]+)|sales(?:\/targeting(?:\/(?:suggestions|[^/]+))?)?)\/?$/i,
+ POST:/^\/api\/(?:accounts|tasks|suppressions|meetings(?:\/[^/]+\/publish)?|jobs(?:\/[^/]+\/(?:retry|cancel|continue))?|emails(?:\/[^/]+\/(?:approve|reject|send))?|mail\/sync|agents\/(?:pause|[^/]+\/(?:model|pause))|sales\/(?:searches|actions|candidates\/[^/]+\/(?:approve|dismiss)|targeting\/(?:suggestions|request|types\/[^/]+\/pilot|[^/]+\/approve)))\/?$/i,
  PATCH:/^\/api\/(?:(?:accounts|tasks|meetings|emails)\/[^/]+|sales\/candidates\/[^/]+)\/?$/i,
  PUT:/^\/api\/vault\/?$/i
 };
