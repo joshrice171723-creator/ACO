@@ -3,7 +3,7 @@ import {agentLabel} from './agent-labels.js';
 import AgentResult from './AgentResult.jsx';
 import './handoffs.css';
 
-export const handoffStatus = job => ({queued:'Sent · waiting for Atlas',running:'Atlas is reviewing',completed:'Atlas replied',blocked:'Atlas needs help to continue',interrupted:'Atlas was interrupted',cancelled:'Request cancelled'}[job.status]||'Status unavailable');
+export const handoffStatus = job => ({queued:'Sent to Atlas',running:'Atlas is looking at it',completed:'Atlas replied',blocked:'Atlas needs help',interrupted:'Atlas stopped',cancelled:'Request cancelled'}[job.status]||'Update unavailable');
 
 export default function JobHandoffs({job,api,paused,onOpen}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -20,7 +20,7 @@ export default function JobHandoffs({job,api,paused,onOpen}){
    <p>{agentLabel(data.incoming.sourceAgentName)} brought this request from {data.incoming.requesterName}.</p>
    <p className="handoff-state" role="status">{handoffStatus(job)}</p>
    <button className="btn" disabled={busy} onClick={()=>open(data.incoming.sourceJobId)}>View original request to {agentLabel(data.incoming.sourceAgentName)}</button>
-   <p className="handoff-note">Replies stay linked to the original request. Recommendations do not approve or change the pilot list.</p>
+   <p className="handoff-note">Atlas can give advice, but cannot change the clinic list.</p>
   </>}
   {data?.outgoing?.map(item=><article key={item.job.id}>
    <h3>{agentLabel(item.sourceAgentName)} asked {agentLabel(item.targetAgentName)}</h3>
@@ -28,15 +28,15 @@ export default function JobHandoffs({job,api,paused,onOpen}){
    <p className="handoff-state" role="status">{handoffStatus(item.job)}</p>
    {item.improvement&&<div role="status"><h4>Nova’s update for {item.requesterName}</h4><p>{item.improvement.message}</p></div>}
    {item.job.error&&<p className="support-notice">{item.job.error}</p>}
-   {item.job.output?<><h4>{agentLabel(item.targetAgentName)}’s response</h4><AgentResult output={item.job.output}/></>:<p>No reply yet. This updates as the request progresses.</p>}
-   <button className="btn" disabled={busy} onClick={()=>open(item.job.id)}>{item.job.output?`Reply to ${agentLabel(item.targetAgentName)}`:'View CEO request'}</button>
-   {!item.improvement&&<p className="handoff-note">Advice from Atlas. No app change has been recorded for this request.</p>}
+   {item.job.output?<><h4>{agentLabel(item.targetAgentName)}’s response</h4><AgentResult output={item.job.output}/></>:<p>No reply yet. This updates as Atlas works.</p>}
+   <button className="btn" disabled={busy} onClick={()=>open(item.job.id)}>{item.job.output?`Reply to ${agentLabel(item.targetAgentName)}`:'Open Atlas request'}</button>
+   {!item.improvement&&<p className="handoff-note">This is advice from Atlas. It does not change the app.</p>}
   </article>)}
   {data&&canSend&&!data.outgoing?.length&&<>
-   <h3>No request sent to Atlas</h3>
-   <p>Nova has not handed this assignment to the CEO. You can send the request now.</p>
+   <h3>Ask Atlas for help</h3>
+   <p>Nova can send this to Atlas, the company lead.</p>
    <button className="btn" disabled={busy||paused||job.status!=='completed'} onClick={send}>{busy?'Sending to Atlas…':'Send request to Atlas'}</button>
-   {paused&&<p className="handoff-note">The company queue is paused. Resume AI work before sending.</p>}
+   {paused&&<p className="handoff-note">Nova is paused. Ask your manager to restart Nova first.</p>}
   </>}
  </section>;
 }
