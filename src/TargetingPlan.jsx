@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Link,useSearchParams} from 'react-router';
-import {ClipboardList,Check,ArrowLeft,ArrowRight,FileText,Search} from 'lucide-react';
+import {ClipboardList,Check,ArrowLeft,ArrowRight,FileText} from 'lucide-react';
 import {needsTargetingDecision,shortReason,pilotStage,targetingSource,reviewState} from './targeting-review.js';
 import './targeting-review.css';
 
@@ -41,7 +41,7 @@ export default function TargetingPlan({api,targeting,founder,preview,paused,acco
    </section>:selectedReview?<section className="targeting-detail"><header><h2 ref={heading} tabIndex={-1}>Atlas clinic-type plan</h2><span className="badge">{reviewState(selectedReview)}</span></header><ReviewMeta review={selectedReview}/>{selectedReview.error&&<p className="alert" role="alert">{selectedReview.error}</p>}{founder&&needsTargetingDecision(selectedReview)?<PlanDecision key={selectedReview.id+':'+selectedReview.version} review={selectedReview} currentTypes={types} disabled={busy||preview} onApprove={typeIds=>act('/'+selectedReview.id+'/approve',{version:selectedReview.version,typeIds},'Plan approved. New types are on the pilot board; older plans remain separate decisions.')} onOpenJob={onOpenJob}/>:<><p>{selectedReview.proposal?.summary||'No completed plan is available yet.'}</p>{selectedReview.proposal?.types?.map(t=><section className="plan-choice" key={t.id}><h3>{t.name}</h3><p>{t.rationale}</p><p><strong>Pilot goals:</strong> {prose(t.pilotPlan)}</p><p><strong>Gaps:</strong> {prose(t.gaps)}</p><Evidence evidence={t.evidence}/></section>)}{selectedReview.jobId&&<button className="btn" onClick={()=>onOpenJob(selectedReview.jobId)}>Open Atlas conversation</button>}</>}</section>:<section className="targeting-empty"><h2 ref={heading} tabIndex={-1}>This record is no longer available</h2><p>Return to the list to choose a current record.</p></section>}
   </>:view==='board'?<>
    {founder&&pending.length>0&&<div className="targeting-attention"><div><strong>{pending.length} {pending.length===1?'plan needs':'plans need'} your review</strong><p>These are earlier Atlas proposals. Review one at a time before changing the current clinic-type list.</p></div><Link className="btn" to={route('reviews')}>Review plans<ArrowRight size={16}/></Link></div>}
-   <div className="targeting-section-heading targeting-board-heading"><div><h2>Pilot board</h2><p>Open a clinic type to see its evidence and update its pilot.</p></div><Link className="btn" to="/discover"><Search size={16}/>Find clinics with Nova</Link></div>
+   <div className="targeting-section-heading targeting-board-heading"><div><h2>Pilot board</h2><p>Open a clinic type to see its evidence and update its pilot.</p></div></div>
    <p className="targeting-order">Grouped by stage · A–Z within stages · No priority assigned</p>
    {!types.length?<section className="targeting-empty"><h3>No clinic types yet</h3><p>{founder?'Request a plan from Atlas to start building your pilot board.':'The founder needs to add clinic types before discovery can begin.'}</p></section>:<div className="targeting-board">{stages.map(([id,label,description])=>{
     const items=types.filter(t=>pilotStage(t)===id).sort((a,b)=>a.name.localeCompare(b.name));
