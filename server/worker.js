@@ -11,7 +11,7 @@ import {accessRequestInstruction,accessReviewContext,finishAccessReview,ingestAc
 import {assertSubscriptionOnly} from './subscription-policy.js';
 import {beginUsageRun,finishUsageRun} from './usage.js';
 import {agentModel} from './models.js';
-import {salesPolicy,salesWorkContext,ingestSalesOutput} from './sales.js';
+import {salesPolicy,salesWorkContext,ingestSalesOutput,applyVerifiedSalesEmails} from './sales.js';
 import {lookupClinics} from './clinic-directory.js';
 import {targetingWorkContext,ingestTargetingOutput} from './targeting.js';
 import {discussionContext} from './conversations.js';
@@ -54,7 +54,7 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    if(context&&context.ownerId!==actor.id&&!['owner','manager'].includes(actor.role))throw Error('Account access changed.');
    const targeting=advisory?null:targetingWorkContext(store,job);
    const sales=advisory?null:salesWorkContext(store,job);
-   if(job.salesSearchId){const directory=await directoryLookup(sales.data,{signal:controller.signal});if(!directory.clinics.length)throw Error('No matching organizations were returned by the public clinic directory. Try a different area or clinic type. No contacts were invented.');const search=store.get('salesSearches',job.salesSearchId);store.put('salesSearches',{...search,directorySnapshot:directory,summary:directory.summary});sales.data.directory=directory;sales.instruction+=' Begin with the supplied source-backed clinic facts. Use web_search and web_fetch resourcefully to cross-check the clinic, its leaders and its fit across relevant public sources. Preserve every supplied organization, address, website, phone, email, authorized-official field, contact route and source exactly in the returned JSON because only verified enrichment is imported. Never invent or infer an email pattern. Explain approximate taxonomy matches, useful new source leads and the best practical contact route in plain language.';}
+   if(job.salesSearchId){const directory=await directoryLookup(sales.data,{signal:controller.signal});if(!directory.clinics.length)throw Error('No matching organizations were returned by the public clinic directory. Try a different area or clinic type. No contacts were invented.');const search=store.get('salesSearches',job.salesSearchId);store.put('salesSearches',{...search,directorySnapshot:directory,summary:directory.summary});sales.data.directory=directory;sales.instruction+=' Begin with the supplied source-backed clinic facts. Use web_search and web_fetch resourcefully to cross-check the clinic, its leaders and its fit across relevant public sources. Preserve every supplied organization, address, website, phone, authorized-official field, contact route and source exactly. You may add an exact published email only with the public page that visibly publishes it; Astra will open that page again before importing it. Never invent or infer an email pattern. Explain approximate taxonomy matches, useful new source leads and the best practical contact route in plain language.';}
    const improvement=await improvementContext(store,root,job);
    const accessReview=accessReviewContext(store,job);
    const program=programContext(store,job);
@@ -79,6 +79,7 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    // Recheck ownership after the external wait; rejected output remains in jobs.
    if(sales)salesWorkContext(store,job);
    await finishImprovement(store,root,job,output,controller.signal);
+   if(job.salesSearchId){const search=store.get('salesSearches',job.salesSearchId);if(search?.directorySnapshot){const directory=await applyVerifiedSalesEmails(search.directorySnapshot,output,{signal:controller.signal});if(directory!==search.directorySnapshot)store.put('salesSearches',{...search,directorySnapshot:directory});}}
    ingestSalesOutput(store,job,output);
    ingestTargetingOutput(store,job,output);
    finishProgram(store,job,output);

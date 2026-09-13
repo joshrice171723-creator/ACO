@@ -5,7 +5,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openStore} from '../server/store.js';
-import {salesRouter,ingestSalesOutput,publicUrl,salesWorkContext} from '../server/sales.js';
+import {salesRouter,ingestSalesOutput,publicUrl,salesWorkContext,applyVerifiedSalesEmails} from '../server/sales.js';
 import {createWorker} from '../server/worker.js';
 import {previewMiddleware} from '../server/dev-preview.js';
 
@@ -70,6 +70,20 @@ test('parent organization contact evidence survives discovery import and account
  assert.equal(candidate.email,seeded.email);assert.equal(candidate.emailStatus,'parent_organization_published');assert.deepEqual(candidate.sources,seeded.sources);
  const approved=await request(`/candidates/${candidate.id}/approve`,'POST',{version:candidate.version});
  assert.equal(approved.data.account.email,seeded.email);assert.deepEqual(approved.data.account.sources,seeded.sources);assert.match(approved.data.account.notes,/parent organization/);
+});
+test('dismissed and pipeline clinics never return in later searches',async t=>{
+ const {store,users,request}=await fixture(t),first=(await request('/searches','POST',search)).data,firstJob=store.get('jobs',first.jobId);
+ ingestSalesOutput(store,firstJob,output());const dismissed=store.list('salesCandidates')[0];assert.equal((await request(`/candidates/${dismissed.id}/dismiss`,'POST',{version:dismissed.version})).status,200);assert.equal((await request()).data.candidates.length,0);
+ const second=(await request('/searches','POST',{...search,area:'60602'})).data,secondJob=store.get('jobs',second.jobId);
+ ingestSalesOutput(store,secondJob,output());assert.equal(store.list('salesCandidates').length,1);assert.equal((await request()).data.candidates.length,0);
+ const piped=clinic({name:'Pipeline Clinic',address:'200 Example Street, Chicago IL'});store.add('accounts',{ownerId:users.sales.id,kind:'prospect',name:piped.name,address:piped.address,website:piped.website});
+ const third=(await request('/searches','POST',{...search,area:'60603'})).data,thirdJob=store.get('jobs',third.jobId);
+ ingestSalesOutput(store,thirdJob,output([piped]));assert.equal(store.list('salesCandidates').length,1);
+});
+test('a cited, visible email found by Nova is verified before it reaches the directory snapshot',async()=>{
+ const known=clinic({email:'',contactName:'Avery Leader',sources:[{url:'https://npiregistry.cms.hhs.gov/provider-view/1234567890',label:'CMS record'}]}),profile={url:'https://www.linkedin.com/in/avery-leader',label:'Public profile'},reported=output([clinic({email:'avery.leader@syntheticclinic.example',contactName:'Avery Leader',sources:[profile]})]);
+ const fetcher=async url=>String(url).includes('linkedin.com')?new Response('<h1>Synthetic Clinic</h1><p>Avery Leader, Chief Executive Officer</p><p>100 Example Street, Chicago IL</p><p>avery.leader@syntheticclinic.example</p>',{headers:{'Content-Type':'text/html'}}):new Response('Not found',{status:404}),resolver=async()=>[{address:'93.184.216.34',family:4}];
+ const directory=await applyVerifiedSalesEmails({clinics:[known]},reported,{fetcher,resolver});assert.equal(directory.clinics[0].email,'avery.leader@syntheticclinic.example');assert.equal(directory.clinics[0].emailStatus,'third_party_published');assert.ok(directory.clinics[0].sources.some(source=>source.url===profile.url));
 });
 test('approval is atomic, stale-safe, idempotent and owned; edits preserve sources and do not authorize outreach',async t=>{
  const {store,request}=await fixture(t);const s=(await request('/searches','POST',search)).data;ingestSalesOutput(store,store.get('jobs',s.jobId),output());let c=store.list('salesCandidates')[0];

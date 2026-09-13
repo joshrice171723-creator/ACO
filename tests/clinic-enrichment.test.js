@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {enrichClinicContact} from '../server/clinic-enrichment.js';
+import {enrichClinicContact,verifyPublishedClinicEmail} from '../server/clinic-enrichment.js';
 import {clinicFromNpi,lookupClinics} from '../server/clinic-directory.js';
 
 const response=(body,status=200,headers={'Content-Type':'text/html'})=>new Response(body,{status,headers});
@@ -40,6 +40,13 @@ test('an exact email published on a matching public LinkedIn page is accepted as
  const fetcher=async url=>String(url).startsWith('https://html.duckduckgo.com/html/')?response('<a class="result__a" href="https://www.linkedin.com/in/avery-leader">Profile</a>'):response('<h1>Avery Leader</h1><p>Chief Executive Officer at Synthetic Care Partners LLC in Sample City</p><p>avery.leader@syntheticclinic.example</p>');
  const result=await enrichClinicContact(clinic,{fetcher,resolver});
  assert.equal(result.website,'');assert.equal(result.email,'avery.leader@syntheticclinic.example');assert.equal(result.emailStatus,'third_party_published');assert.equal(result.contactRoute,'third_party_published');assert.ok(result.sources.some(source=>source.url.includes('linkedin.com')&&source.label.includes('Third-party')));
+});
+
+test('a later Nova finding needs a matching cited page before its email can be used',async()=>{
+ const sources=[{url:'https://www.linkedin.com/in/avery-leader',label:'Public profile'}],fetcher=async()=>response('<h1>Avery Leader</h1><p>Chief Executive Officer at Synthetic Care Partners LLC in Sample City</p><p>avery.leader@syntheticclinic.example</p>');
+ const verified=await verifyPublishedClinicEmail(clinic,'avery.leader@syntheticclinic.example',sources,{fetcher,resolver});
+ assert.equal(verified.emailStatus,'third_party_published');assert.equal(verified.source.url,'https://www.linkedin.com/in/avery-leader');
+ assert.equal(await verifyPublishedClinicEmail(clinic,'madeup@syntheticclinic.example',sources,{fetcher,resolver}),null);
 });
 
 test('a directory website own support email is never mistaken for the clinic email',async()=>{

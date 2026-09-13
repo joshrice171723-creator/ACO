@@ -80,6 +80,19 @@ async function fetchText(url,{signal,fetcher,resolver}){
  throw Error('Too many public-page redirects.');
 }
 const contactRoute=clinic=>clinic.email?clinic.emailStatus:clinic.contactFormUrl?'official_contact_form':clinic.contactPhone?'authorized_official_phone':clinic.phone?'clinic_phone':'none';
+export async function verifyPublishedClinicEmail(clinic,email,sources,{signal,fetcher=fetch,resolver=resolveHost}={}){
+ const value=String(email||'').trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)||!Array.isArray(sources))return null;
+ for(const source of sources.slice(0,10)){
+  try{
+   const page=await fetchText(source?.url,{signal,fetcher,resolver});
+   if(!pageIdentifiesClinic(clinic,textOf(page.html))||!extractEmails(page.html).includes(value))continue;
+   const thirdParty=thirdPartyHost(page.url.hostname),status=thirdParty?'third_party_published':emailKind(value,clinic.contactName);
+   return {email:value,emailStatus:status,contactRoute:status,source:{url:page.url.href,label:thirdParty?'Third-party page publishing this email':'Published business email'}};
+  }catch(error){if(error?.name==='AbortError'||signal?.aborted)throw error;}
+ }
+ return null;
+}
 async function searchPublicWeb(queryText,options){
  const query=new URL(SEARCH_URL);query.search=new URLSearchParams({q:queryText});const {html}=await fetchText(query,options);
  if(/challenge-form|anomaly-modal/i.test(html))throw Error('Public search requires a human verification check.');
