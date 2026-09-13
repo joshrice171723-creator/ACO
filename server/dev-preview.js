@@ -18,11 +18,11 @@ function founder(req,local){
 }
 // Explicit reads prevent future token-bearing or side-effectful GET routes from
 // accidentally inheriting preview access. Express routes accept a trailing slash.
-const previewRead=/^\/api\/(?:session|dev\/users|overview|team|usage|replies|sales(?:\/targeting)?|libraries(?:\/[^/]+\/notes)?|vault|audit|agents\/[^/]+\/profile)\/?$/i;
+const previewRead=/^\/api\/(?:session|runtime-status|dev\/users|overview|team|usage|replies|sales(?:\/targeting)?|libraries(?:\/[^/]+\/notes)?|vault|audit|agents\/[^/]+\/profile)\/?$/i;
 // Deliberately enumerate business endpoints: authentication, credentials, exports,
 // employee access changes and future endpoints must not inherit this authority.
 const actAsRoutes={
- GET:/^\/api\/(?:session|dev\/users|overview|team|usage|audit|vault|replies|accounts|tasks|jobs(?:\/[^/]+\/(?:conversation|handoffs))?|emails|meetings|libraries(?:\/[^/]+\/notes)?|agents\/[^/]+\/(?:profile|files\/[^/]+)|sales(?:\/targeting(?:\/(?:suggestions|[^/]+))?)?)\/?$/i,
+ GET:/^\/api\/(?:session|runtime-status|dev\/users|overview|team|usage|audit|vault|replies|accounts|tasks|jobs(?:\/[^/]+\/(?:conversation|handoffs))?|emails|meetings|libraries(?:\/[^/]+\/notes)?|agents\/[^/]+\/(?:profile|files\/[^/]+)|sales(?:\/targeting(?:\/(?:suggestions|[^/]+))?)?)\/?$/i,
  POST:/^\/api\/(?:accounts|tasks|suppressions|meetings(?:\/[^/]+\/publish)?|jobs(?:\/[^/]+\/(?:retry|cancel|continue|handoff))?|emails(?:\/[^/]+\/(?:approve|reject|send))?|mail\/sync|agents\/(?:pause|[^/]+\/(?:model|pause))|sales\/(?:searches|actions|candidates\/[^/]+\/(?:approve|dismiss)|targeting\/(?:suggestions|request|types\/[^/]+\/pilot|[^/]+\/approve)))\/?$/i,
  PATCH:/^\/api\/(?:(?:accounts|tasks|meetings|emails)\/[^/]+|sales\/candidates\/[^/]+)\/?$/i,
  PUT:/^\/api\/vault\/?$/i

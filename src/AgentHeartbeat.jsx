@@ -3,7 +3,8 @@ import './agent-heartbeat.css';
 const date=value=>value?new Date(value).toLocaleString():'—';
 export default function AgentHeartbeat({agent,heartbeat,editable,api,onChange}){
  const [editing,setEditing]=useState(false),[minutes,setMinutes]=useState(60),[prompt,setPrompt]=useState(''),[revision,setRevision]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState('');
- if(!heartbeat)return null;
+ async function refresh(){setBusy(true);setError('');try{await onChange();}catch(e){setError(e.message);}finally{setBusy(false);}}
+ if(!heartbeat)return <section className="heartbeat-panel" aria-label={agent.name+' heartbeat'}><h2>Heartbeat</h2><p role="status">Heartbeat settings are unavailable. The Astra server may need to restart to load the latest update.</p><button className="btn" disabled={busy} onClick={refresh}>{busy?'Checking…':'Check again'}</button>{error&&<p className="alert" role="alert">{error}</p>}</section>;
  async function save(body){setBusy(true);setError('');try{await api('/agents/'+agent.id+'/heartbeat','POST',body);setEditing(false);await onChange();}catch(e){setError(e.message);}finally{setBusy(false);}}
  const edit=()=>{setMinutes(heartbeat.intervalMinutes);setPrompt(heartbeat.prompt||'');setRevision(heartbeat.revision);setEditing(true);setError('');};
  return <section className="heartbeat-panel" aria-label={agent.name+' heartbeat'}>

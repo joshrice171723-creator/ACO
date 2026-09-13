@@ -27,6 +27,7 @@ import {heartbeatRouter,heartbeatSummary} from './heartbeats.js';
 import {createSupport} from './support.js';
 import {createGatewayControl} from './gateway-control.js';
 import {createServerRestart} from './server-restart.js';
+import {createSourceReload} from './source-reload.js';
 import {viewUser,sessionUser as realSessionUser,assertLoginUser,previewMiddleware,mountDevUsers} from './dev-preview.js';
 export const root=fileURLToPath(new URL('../',import.meta.url));
 const port=Number(process.env.PORT||4310),host=process.env.HOST||'127.0.0.1';
@@ -64,6 +65,7 @@ const serverRestart=createServerRestart({root,store,origin,production:process.ar
  onExit(){httpServer.close(()=>{worker.stop();store.db.close();process.exit(0);});httpServer.closeIdleConnections();}
 });
 const googleReady=()=>!!(process.env.GOOGLE_CLIENT_ID&&process.env.GOOGLE_CLIENT_SECRET&&process.env.OWNER_EMAIL);
+const sourceReload=createSourceReload({root,enabled:local&&!process.env.ASTRA_DATA_DIR,isBusy:()=>activeWrites>0||support.busy,requestRestart:()=>serverRestart.request('source-update')});
 const sessionUser=req=>realSessionUser(store,req);
 app.use(previewMiddleware({store,local}));
 app.get('/api/session',(req,res)=>{res.json({user:req.user?viewUser(req.user):null,actualUser:req.actualUser?viewUser(req.actualUser):null,preview:req.preview,actingAs:!!req.actingAs,localSetup:local,googleReady:googleReady()});});
@@ -87,6 +89,7 @@ app.use('/api/improvements',improvementsRouter({store,root}));
 app.use('/api/sales',salesRouter({store}));
 app.use('/api/jobs',handoffRouter({store}));
 app.use('/api/agents',heartbeatRouter({store}));
+app.get('/api/runtime-status',(req,res)=>res.json(sourceReload.status()));
 app.get('/api/overview',async(req,res)=>{const scoped=k=>store.list(k).filter(x=>canOwn(req.user,x));res.json({user:viewUser(req.user),accounts:scoped('accounts'),tasks:scoped('tasks'),emails:scoped('emails'),meetings:scoped('meetings'),jobs:scoped('jobs'),team:team.filter(a=>canUse(req.user,a)).map(a=>({...a,heartbeat:heartbeatSummary(store,a.id),model:agentModel(store,a.id),modelOptions:modelOptionsFor(a.id),paused:store.setting(`paused:${a.id}`,false)})),modelOptions,paused:store.setting('paused',false),gateway:await worker.health()});});
 app.get('/api/agents/:id/profile',(req,res)=>res.json(agentProfile(store,req.user,req.params.id,root)));
 app.get('/api/agents/:id/files/:jobId',(req,res)=>{const file=agentFile(store,req.user,req.params.id,req.params.jobId,root);res.attachment(file.name).type('text/markdown').send(file.content);});
