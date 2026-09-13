@@ -1,0 +1,25 @@
+.agent-work-trigger{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:10px 14px;border:1px solid var(--border);border-radius:6px;background:var(--paper);color:var(--text);font:inherit;cursor:pointer;text-align:left;flex-wrap:wrap}
+.agent-work-trigger.is-working{background:#094771;border-color:#4daafc;color:#f3f3f3}
+.agent-work-trigger:hover{border-color:var(--focus)}
+.agent-work-trigger>span{font-size:12px}
+.agent-working-icon{animation:agent-working-turn 1.8s linear infinite;flex-shrink:0}
+@keyframes agent-working-turn{to{transform:rotate(360deg)}}
+.agent-work-dialog{box-sizing:border-box;width:min(600px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:28px;border:1px solid var(--border);border-radius:12px;background:var(--paper);color:var(--text);overflow:auto;overscroll-behavior:contain}
+.agent-work-dialog::backdrop{background:#000a}
+.agent-work-dialog>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.agent-work-dialog h2{font-size:24px;margin:0 0 8px}
+.agent-work-dialog h3{font-size:17px;margin:0 0 12px}
+.agent-work-dialog p{line-height:1.6;margin:6px 0 10px}
+.agent-work-dialog>header p,.agent-work-dialog>footer{color:var(--muted);font-size:13px}
+.agent-work-dialog section{margin-top:28px}
+.agent-work-dialog ul{padding-left:20px;margin:12px 0}
+.agent-work-dialog li{padding:0 0 16px 4px;overflow-wrap:anywhere}
+.agent-work-dialog li:last-child{padding-bottom:0}
+.agent-work-dialog li::marker{color:var(--focus)}
+.agent-work-dialog li strong{font-size:14px;line-height:1.6}
+.agent-work-dialog li p{font-size:13px;color:var(--muted)}
+.agent-work-dialog .text-button{display:inline-flex;align-items:center;gap:6px;min-height:32px}
+.agent-work-dialog .icon-button{min-width:44px;min-height:44px;flex-shrink:0}
+.agent-work-dialog>footer{border-top:1px solid var(--line);padding-top:16px;margin-top:24px}
+@media(max-width:650px){.agent-work-dialog{padding:20px;max-height:calc(100dvh - 24px)}.agent-work-dialog h2{font-size:22px}.agent-work-trigger{max-width:100%}}
+@media(prefers-reduced-motion:reduce){.agent-working-icon{animation:none}}
