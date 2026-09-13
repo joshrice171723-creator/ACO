@@ -16,6 +16,13 @@ test('HTTP authorization and workflow boundaries',async t=>{
   await t.test('anonymous requests cannot read company records',async()=>{assert.equal((await request('/api/overview')).status,401);assert.equal((await request('/api/usage')).status,401);assert.equal((await request('/api/agents/ceo/profile')).status,401);assert.equal((await request('/api/support')).status,401);});
   await t.test('cross-origin writes are rejected',async()=>{assert.equal((await request('/api/local-login','POST',{}, {Origin:'https://untrusted.invalid'})).status,403);});
   await t.test('local founder session starts and has correct cookie protections',async()=>{const r=await request('/api/local-login','POST');assert.equal(r.status,200);const header=r.headers.get('set-cookie');assert.match(header,/HttpOnly/i);assert.match(header,/SameSite=Lax/i);cookie=header.split(';')[0];});
+  await t.test('Atlas repair rejects anonymous, cross-origin, employee and isolated-runtime requests',async()=>{
+   assert.equal((await request('/api/support/atlas/repair','POST',{}, {Cookie:''})).status,401);
+   assert.equal((await request('/api/support/atlas/repair','POST',{}, {Origin:'https://untrusted.invalid'})).status,403);
+   assert.equal((await request('/api/support/atlas/repair','POST')).status,403);
+   const founder=store.list('users').find(x=>x.local);
+   try{store.put('users',{...founder,role:'sales'});const response=await request('/api/support/atlas/repair','POST');assert.equal(response.status,403);assert.match((await response.json()).error,/owner|founder/i);}finally{store.put('users',founder);}
+  });
   let account,draft;
   await t.test('individual agent pause blocks retries after company resume and is reported on incidents',async()=>{
    const founder=store.list('users').find(x=>x.local);

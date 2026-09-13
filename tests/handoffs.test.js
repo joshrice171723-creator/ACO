@@ -9,7 +9,7 @@ import {agentProfile} from '../server/agent-profile.js';
 import {asksAtlas,handoffRouter,handoffsForJob,isAtlasHandoffJob,routeNovaRequest} from '../server/handoffs.js';
 import {continueJob} from '../server/conversations.js';
 import {createJob} from '../server/jobs.js';
-import {provisionAdvisoryRuntime,assertAdvisoryRuntime} from '../server/advisory-runtime.js';
+import {provisionAdvisoryRuntime,assertAdvisoryRuntime,repairAdvisoryRuntime} from '../server/advisory-runtime.js';
 import {createWorker} from '../server/worker.js';
 import {salesRouter} from '../server/sales.js';
 
@@ -83,6 +83,9 @@ test('isolated Atlas worker preserves normal CEO tools, records reply/usage, and
  writeFileSync(configPath,JSON.stringify({agents:{defaults:modelConfig,entries:{ceo:{...modelConfig,tools:{allow:['session_status','web_fetch']}}}}}));
  provisionAdvisoryRuntime(root);assert.equal(assertAdvisoryRuntime(root),'ceo-advisory');
  assert.deepEqual(JSON.parse(readFileSync(configPath)).agents.entries.ceo.tools.allow,['session_status','web_fetch']);
+ const bootstrap=join(root,'.runtime/workspaces/ceo-advisory/AGENTS.md'),approved=readFileSync(bootstrap,'utf8');
+ writeFileSync(bootstrap,approved+'\n## Tools\n\n### Local notes (migrated from TOOLS.md)\n\n'+approved);
+ assert.equal(repairAdvisoryRuntime(root).status,'repaired');
  const parent=source(store,lou),handoff=routeNovaRequest(store,lou,parent).handoff;
  const worker=createWorker({root,store,secrets:{gateway:'synthetic-only'},gatewayUrl:'http://127.0.0.1:18879'});t.after(()=>worker.stop());
  let calls=0;t.mock.method(globalThis,'fetch',async(url,options)=>{calls++;const body=JSON.parse(options.body);assert.equal(body.model,'openclaw/ceo-advisory');assert.equal(body.tool_choice,'none');assert.match(body.messages[0].content,/isolated advisory lane/);assert.equal(body.messages.at(-1).content,'Ask Atlas for a concise proposal.');return new Response(JSON.stringify({choices:[{message:{content:'Synthetic Atlas recommendation.'}}],usage:{prompt_tokens:8,completion_tokens:5,total_tokens:13}}));});

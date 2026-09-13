@@ -75,6 +75,7 @@ app.get('/api/agents/:id/files/:jobId',(req,res)=>{const file=agentFile(store,re
 app.get('/api/support',async(req,res)=>{manager(req.user);res.json(await support.check());});
 app.post('/api/support/check',async(req,res)=>{manager(req.user);res.json(await support.check());});
 app.post('/api/support/recover',async(req,res)=>{owner(req.user);res.json(await support.recover(req.user.id));});
+app.post('/api/support/atlas/repair',(req,res)=>{owner(req.user);if(req.actingAs)fail(403,'Return to your founder workspace before repairing Atlas.');res.json(support.repairAtlas(req.user.id));});
 app.post('/api/support/settings',(req,res)=>{owner(req.user);if(!local||process.env.ASTRA_DATA_DIR)fail(403,'Automatic recovery is local-only.');if(typeof req.body.autoRecovery!=='boolean')fail(400,'Select an automatic recovery setting.');store.set('support:autoRecovery',req.body.autoRecovery);store.log(req.user.id,req.body.autoRecovery?'Enabled bounded automatic gateway recovery':'Disabled automatic gateway recovery','support');res.json({autoRecovery:req.body.autoRecovery});});
 app.post('/api/support/explain',async(req,res)=>{manager(req.user);res.status(202).json(await support.explain(req.user));});
 app.get('/api/team',(req,res)=>{manager(req.user);res.json({users:store.list('users').map(viewUser),invites:store.list('invites')});});
