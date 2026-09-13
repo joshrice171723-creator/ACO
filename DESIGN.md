@@ -153,6 +153,8 @@ The support opt-in uses an 18px native checkbox with the pine accent, a directly
 
 AI usage separates Astra run activity from account-wide subscription allowance. Missing measurements use an em dash, not zero. A timestamp and explicit stale/unavailable state accompany provider allowance; no API dollar estimates are shown.
 
+Sales navigation contains durable work areas only: Accounts, Find clinics, and AI help. Capability-specific review screens, including clinic-targeting approval, are opened from the workflow that needs them instead of becoming permanent tabs. Employees request exceptions and new capabilities through their AI-help path; structured founder approvals remain contextual review surfaces.
+
 AI cards open individual workspaces. Use a named profile button for keyboard access and explicit text for pausing new runs. Company queue state must override misleading idle/ready labels. Model selectors live on both cards and profiles. Separate assignments, saved outputs, explicit plans, and configured permissions; never dress missing telemetry up as live activity.
 
 Support health uses a definition list with textual engine, company-queue and guard states. Failure history uses white, line-separated records with a named assignment link, a neutral status badge, dated metadata, guidance and explicit actions. An empty history describes the absence of recorded incidents.
