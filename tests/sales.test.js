@@ -53,6 +53,15 @@ test('strict discovery parser rejects malformed, injected structure, unsafe URLs
  ingestSalesOutput(store,j,output([clinic(),clinic(),clinic({address:'200 Example Street, Chicago IL'})]));ingestSalesOutput(store,j,output());
  assert.equal(store.list('salesCandidates').length,2);assert.ok(store.list('salesCandidates').every(c=>c.status==='pending'&&c.verified===false));
 });
+test('directory evidence overrides invented Nova contact fields and survives approval',async t=>{
+ const {store,request}=await fixture(t),s=(await request('/searches','POST',search)).data,job=store.get('jobs',s.jobId),cms={url:'https://npiregistry.cms.hhs.gov/provider-view/1234567890',label:'CMS organization record'};
+ const seeded=clinic({website:'https://verified.example/',email:'director@verified.example',contactName:'Synthetic Leader',contactRole:'Chief Executive Officer',phone:'202-555-0100',contactPhone:'202-555-0199',contactRoute:'published_business',websiteStatus:'verified',emailStatus:'published_business',enrichmentStatus:'completed',contactFormUrl:'https://verified.example/contact',sources:[cms,{url:'https://verified.example/contact',label:'Published business email'}]});
+ store.put('salesSearches',{...store.get('salesSearches',s.id),directorySnapshot:{clinics:[seeded],queries:[],summary:'Synthetic enriched directory'}});
+ const invented=clinic({website:'https://invented.example/',email:'invented@invented.example',contactName:'Invented Person',contactRole:'Owner',phone:'999-999-9999',sources:[cms],notes:'Use the invented contact.'});
+ ingestSalesOutput(store,job,output([invented]));const candidate=store.list('salesCandidates')[0];
+ assert.equal(candidate.email,'director@verified.example');assert.equal(candidate.contactName,'Synthetic Leader');assert.equal(candidate.contactPhone,'202-555-0199');assert.equal(candidate.website,'https://verified.example/');assert.deepEqual(candidate.sources,seeded.sources);
+ const approved=await request(`/candidates/${candidate.id}/approve`,'POST',{version:candidate.version});assert.equal(approved.data.account.phone,'202-555-0199');assert.equal(approved.data.account.officePhone,'202-555-0100');
+});
 test('approval is atomic, stale-safe, idempotent and owned; edits preserve sources and do not authorize outreach',async t=>{
  const {store,request}=await fixture(t);const s=(await request('/searches','POST',search)).data;ingestSalesOutput(store,store.get('jobs',s.jobId),output());let c=store.list('salesCandidates')[0];
  assert.equal((await request(`/candidates/${c.id}/approve`,'POST',{version:c.version},'other')).status,403);
