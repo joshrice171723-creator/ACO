@@ -39,6 +39,16 @@ test('cycles, missing dependencies, invalid owners, and duplicate tasks cannot d
  for(const tasks of [[task('a',{dependsOn:['a']})],[task('a',{dependsOn:['missing']})],[task('a'),task('a')],[task('a',{agentId:'invented'})],[task('a',{dependsOn:['b']}),task('b',{dependsOn:['a']})]])assert.throws(()=>validatePlan({tasks}));
 });
 
+test('full code access routes each reviewed build to its declared repository',async t=>{
+ const f=fixture(t),astra=task('astra_build',{kind:'build',agentId:'builder',projectId:'astra'}),meta=task('meta_build',{kind:'build',agentId:'builder',projectId:'meta-clinic'});
+ assert.deepEqual(validatePlan({tasks:[astra,meta]},'all').map(t=>t.projectId),['astra','meta-clinic']);
+ assert.throws(()=>validatePlan({tasks:[task('missing_target',{kind:'build',agentId:'builder'})]},'all'),/must name Astra or Meta Clinic/);
+ assert.throws(()=>validatePlan({tasks:[meta]},'astra'),/must use the project selected/);
+ const p=program(f,{codeProjectId:'all',requestId:'full-code-access'});await schedulePrograms(f.store,f.root);
+ finish(f,f.store.list('jobs')[0],{summary:'Build the selected product change.',tasks:[meta]});await schedulePrograms(f.store,f.root);
+ const improvement=f.store.get('improvements',current(f,p,'meta_build').improvementId);assert.equal(improvement.projectId,'meta-clinic');
+});
+
 test('duplicate submissions and duplicate outputs do not create duplicate tasks or emails',async t=>{
  const f=fixture(t),p=program(f);assert.equal(program(f).id,p.id);assert.throws(()=>program(f,{brief:'Changed payload'}),/identifier/);
  await schedulePrograms(f.store,f.root);await schedulePrograms(f.store,f.root);assert.equal(f.store.list('jobs').length,1);

@@ -16,7 +16,9 @@ The default code selection is Astra and agent instructions. Software tasks use t
 
 Agents can propose a bounded self improvement in their structured result. Up to three such proposals may be added per project; each follows the same independent review process. Editable instructions live in `agent-playbooks/<agentId>.md`. The worker reads their committed content for future ordinary runs. Uncommitted notes are not loaded, and isolated employee advisory sessions do not receive founder guidance. This is behavior guidance, not authority to alter tool permissions, authentication, subscription limits, credentials, or private runtime sessions. Those controls remain outside the self-editable boundary.
 
-Meta Clinic code changes require its explicit project selection. Astra self improvements always target Astra. The existing Meta Clinic executor's synthetic-backend test-environment limitation still applies; it cannot claim backend verification when that environment is unavailable.
+The code selector also offers **Full access — Astra and Meta Clinic**. Atlas must assign every build task to one of those repositories, so a single project can coordinate work across both codebases without routing a task to the wrong checkout. Each build still uses its selected isolated checkout, independent code review, and passing repository checks before the coordinator merges it. Full access does not grant access to credentials, authentication, privacy controls, subscription rules, private OpenClaw runtime files, external sends, purchases, or agreements.
+
+Meta Clinic code changes can also be limited to its explicit project selection. Astra self improvements always target Astra. The existing Meta Clinic executor's synthetic-backend test-environment limitation still applies; it cannot claim backend verification when that environment is unavailable.
 
 ## Evidence
 

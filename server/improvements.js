@@ -18,7 +18,8 @@ function settings(store){const founders=store.list('users').filter(user=>user.ro
 function assertMandate(store,record){
  const mandate=settings(store),actor=record&&store.get('users',record.ownerId);
  const program=record?.programId&&store.get('programs',record.programId),task=program?.tasks.find(t=>t.key===record.programTaskKey);
- const permitted=record?.programId?program?.status==='active'&&program.ownerId===record.ownerId&&task?.improvementId===record.id&&task.revision===record.programTaskRevision&&program.codeProjectId&&(record.projectId===program.codeProjectId||task.kind==='self_improvement'&&record.projectId==='astra'):mandate.enabled&&mandate.ownerId===record?.ownerId;
+ const programProjectPermitted=task?.kind==='self_improvement'?record.projectId==='astra':program?.codeProjectId==='all'?task?.kind==='build'&&['astra','meta-clinic'].includes(record.projectId)&&record.projectId===task.projectId:record.projectId===program?.codeProjectId;
+ const permitted=record?.programId?program?.status==='active'&&program.ownerId===record.ownerId&&task?.improvementId===record.id&&task.revision===record.programTaskRevision&&program.codeProjectId&&programProjectPermitted:mandate.enabled&&mandate.ownerId===record?.ownerId;
  if(!record||store.setting('paused',false)||!permitted||!actor||actor.disabled||actor.role!=='owner')throw Error('Company improvement work is paused or its founder authorization changed.');return actor;
 }
 function queue(store,record,stage){

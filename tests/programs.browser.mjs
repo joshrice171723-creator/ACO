@@ -13,6 +13,7 @@ try{
  page.on('response',async response=>{if(response.url().includes('/fixture/programs')&&!response.ok())console.error('Fixture response',response.status(),await response.text());});
  page.on('console',message=>{if(message.type()==='error')console.error('Browser:',message.text());});
  await page.goto(url);await page.getByLabel('Project name').fill('Synthetic launch checklist');
+ await page.getByLabel('Where may the team change code?').selectOption('all');assert.equal(await page.getByLabel('Where may the team change code?').inputValue(),'all');
  await page.locator('input[type=file]').setInputFiles({name:'synthetic-checklist.html',mimeType:'text/html',buffer:Buffer.from('<h1>Compare vendors</h1><p>Choose a route after comparing startup access.</p><script>window.UNTRUSTED_EXECUTED=true;</script>')});
  await page.getByText('Tracker imported.',{exact:false}).waitFor();assert.equal(await page.evaluate(()=>window.UNTRUSTED_EXECUTED),undefined);
  await page.getByRole('button',{name:'Let Atlas lead this project'}).click();await page.getByRole('heading',{name:'Synthetic launch checklist'}).waitFor();
