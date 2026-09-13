@@ -1,8 +1,8 @@
-.job-handoffs { margin: 24px 0; padding: 20px 0; border-block: 1px solid #dfe5dc; overflow-wrap: anywhere; }
+.job-handoffs { margin: 24px 0; padding: 20px 0; border-block: 1px solid var(--line); overflow-wrap: anywhere; }
 .job-handoffs h3 { margin: 0 0 8px; }
 .job-handoffs h4 { margin: 20px 0 8px; }
 .job-handoffs p { max-width: 70ch; }
-.job-handoffs .handoff-state { color: #173f35; font-weight: 700; }
-.job-handoffs .handoff-note { color: #43564b; font-size: 13px; margin-bottom: 0; }
-.job-handoffs article + article { border-top: 1px solid #dfe5dc; margin-top: 24px; padding-top: 24px; }
+.job-handoffs .handoff-state { color: var(--text); font-weight: 700; }
+.job-handoffs .handoff-note { color: var(--text); font-size: 13px; margin-bottom: 0; }
+.job-handoffs article + article { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 24px; }
 @media (max-width: 650px) { .job-handoffs .btn { width: 100%; white-space: normal; } }
