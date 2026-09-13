@@ -18,6 +18,7 @@ import {continueJob,conversationHistory} from './conversations.js';
 import {salesRouter} from './sales.js';
 import {targetingRouter} from './targeting.js';
 import {improvementsRouter} from './improvements.js';
+import {projectAccessRouter} from './project-access.js';
 import {libraryInfo,readLibrary} from './libraries.js';
 import {usageReport} from './usage.js';
 import {createQuotaReader} from './quota.js';
@@ -86,6 +87,7 @@ app.get('/auth/google/callback',async(req,res)=>{const flow=req.session.oauth;de
 app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({error:'Sign in to Astra.'});res.set('Cache-Control','no-store');next();});
 app.use('/api/sales/targeting',targetingRouter({store}));
 app.use('/api/improvements',improvementsRouter({store,root}));
+app.use('/api/project-access',projectAccessRouter({store}));
 app.use('/api/sales',salesRouter({store}));
 app.use('/api/jobs',handoffRouter({store}));
 app.use('/api/agents',heartbeatRouter({store}));
