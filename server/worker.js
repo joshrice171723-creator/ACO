@@ -25,7 +25,7 @@ import {schedulePrograms,programContext,finishProgram,canRunProgram} from './pro
 import {agentPlaybook} from './agent-playbooks.js';
 import {requiredSourcePaths,createEvidenceManifest,reviewContract} from './review-evidence.js';
 export async function programSourceContext(store,root,job,loader=sourceSnapshot){
- if(!job.programId||job.programStage==='plan'||job.projectId||!defaultProjectAgents.includes(job.agentId))return [];
+ if(!job.programId||job.programStage==='plan'||!defaultProjectAgents.includes(job.agentId))return [];
  if(!canRunProgram(store,job))throw Error('Project source authorization changed.');
  const program=store.get('programs',job.programId),task=program.tasks.find(t=>t.key===job.programTaskKey);
  if(!task||!defaultProjectAgents.includes(task.agentId)||!program.codeProjectId)return [];

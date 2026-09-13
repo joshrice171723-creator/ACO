@@ -20,11 +20,11 @@ test('existing technical assignments get committed sources from both authorized 
  const sources=await programSourceContext(store,root,job,async(root,priority,id,query)=>{calls.push({id,query});return {base:'synthetic-commit',files:[{path:'src/example.jsx',content:'synthetic'}]};});
  assert.deepEqual(calls.map(c=>c.id),['astra','meta-clinic']);assert.match(calls[0].query,/Inspect sales/);assert.equal(sources[0].snapshot.base,'synthetic-commit');
 });
-test('source scope remains project- and role-bound and does not duplicate explicit job source',async()=>{
+test('source scope remains project- and role-bound when the queued job names its task project',async()=>{
  let calls=0;const loader=async()=>{calls++;return {};};
  for(const agentId of ['sales','vendors','operations']){const f=fixture({agentId});assert.deepEqual(await programSourceContext(f.store,f.root,f.job,loader),[]);}
  const f=fixture({codeProjectId:'astra'});assert.deepEqual((await programSourceContext(f.store,f.root,f.job,loader)).map(s=>s.projectId),['astra']);
- f.job.projectId='astra';assert.deepEqual(await programSourceContext(f.store,f.root,f.job,loader),[]);assert.equal(calls,1);
+ f.job.projectId='astra';assert.deepEqual((await programSourceContext(f.store,f.root,f.job,loader)).map(s=>s.projectId),['astra']);assert.equal(calls,2);
 });
 test('paused, revoked and cross-project source requests cannot load code',async()=>{
  let calls=0;const loader=async()=>{calls++;return {};};
@@ -46,4 +46,14 @@ test('review source selection prioritizes cited task and dependency files and re
  assert.deepEqual(calls[0].priority,['server/caller.js','server/mailbox.js','server/sales.js']);
  assert.match(calls[0].query,/Mailbox producer/);assert.match(calls[0].query,/server\/mailbox.js/);
  assert.deepEqual(sources[0].requestedSourceFiles,calls[0].priority);
+});
+
+test('a recovery review with an explicit task project carries its required source',async()=>{
+ const f=fixture({codeProjectId:'astra',projectId:'astra'}),program=f.store.get('programs'),task=program.tasks[0];
+ f.job.projectId='astra';task.recovery={requiredSourceFiles:['server/program-progress.js']};
+ const calls=[];
+ const sources=await programSourceContext(f.store,f.root,f.job,async(root,priority,id)=>{calls.push({priority,id});return {base:'revision-a',files:[{path:'server/program-progress.js',content:'synthetic progress'}]};});
+ assert.deepEqual(calls,[{id:'astra',priority:['server/program-progress.js']}]);
+ assert.deepEqual(sources[0].requestedSourceFiles,['server/program-progress.js']);
+ assert.equal(sources[0].snapshot.files[0].path,'server/program-progress.js');
 });
