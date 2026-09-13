@@ -22,6 +22,7 @@ import {scheduleHeartbeats,canRunHeartbeat} from './heartbeats.js';
 import {heartbeatWorkContext} from './heartbeat-context.js';
 import {schedulePrograms,programContext,finishProgram,canRunProgram} from './programs.js';
 import {agentPlaybook} from './agent-playbooks.js';
+import {requiredSourcePaths,createEvidenceManifest,reviewContract} from './review-evidence.js';
 export async function programSourceContext(store,root,job,loader=sourceSnapshot){
  if(!job.programId||job.programStage==='plan'||job.projectId||!defaultProjectAgents.includes(job.agentId))return [];
  if(!canRunProgram(store,job))throw Error('Project source authorization changed.');
@@ -30,11 +31,13 @@ export async function programSourceContext(store,root,job,loader=sourceSnapshot)
  const targets=task.projectId?[task.projectId]:program.codeProjectId==='all'?['astra','meta-clinic']:[program.codeProjectId];
  const allowed=program.codeProjectId==='all'?['astra','meta-clinic']:[program.codeProjectId];
  const sources=[];
+ const requestedSourceFiles=requiredSourcePaths(task.recovery?.requiredSourceFiles||[],task.result,task.sourceEvidence,task.feedback,...program.tasks.filter(t=>task.dependsOn?.includes(t.key)).map(t=>t.result));
+ const query=[task.title,task.description,task.result?.summary,task.result?.evidence?.join(' ')].filter(Boolean).join(' ').slice(0,12000);
  for(const id of targets){
   if(!allowed.includes(id))throw Error('Task source target is outside this project.');
   assignmentProject(store.get('users',program.ownerId),job.agentId,id,store);
-  try{sources.push({projectId:id,status:'available',snapshot:await loader(projectRoot(root,id),[],id,task.title+' '+task.description)});}
-  catch{sources.push({projectId:id,status:'unavailable',coverage:'Committed source could not be loaded. Report this gap without claiming repository inspection.'});}
+  try{sources.push({projectId:id,status:'available',requestedSourceFiles,snapshot:await loader(projectRoot(root,id),requestedSourceFiles,id,query)});}
+  catch{sources.push({projectId:id,status:'unavailable',requestedSourceFiles,coverage:'Committed source could not be loaded. Report this gap without claiming repository inspection.'});}
  }
  return sources;
 }
@@ -71,11 +74,18 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
    const targeting=advisory?null:targetingWorkContext(store,job);
    const sales=advisory?null:salesWorkContext(store,job);
    if(job.salesSearchId){const directory=await directoryLookup(sales.data,{signal:controller.signal});if(!directory.clinics.length)throw Error('No matching organizations were returned by the public clinic directory. Try a different area or clinic type. No contacts were invented.');const search=store.get('salesSearches',job.salesSearchId);store.put('salesSearches',{...search,directorySnapshot:directory,summary:directory.summary});sales.data.directory=directory;sales.instruction+=' Begin with the supplied source-backed clinic facts. Use web_search and web_fetch resourcefully to cross-check the clinic, its leaders and its fit across relevant public sources. Preserve every supplied organization, address, website, phone, authorized-official field, contact route and source exactly. You may add an exact published email only with the public page that visibly publishes it; Astra will open that page again before importing it. Never invent or infer an email pattern. Explain approximate taxonomy matches, useful new source leads and the best practical contact route in plain language.';}
+   if(job.salesSearchId)sales.instruction+=' For every clinic still missing an email, perform up to three distinct public searches in this run: exact legal or trading name plus city and email/contact, known domain contact/team pages, and named leader plus clinic. Open promising official and third-party pages; inspect homepage and contact links. Return the exact email only if visibly published and tied to this clinic, with its publishing page. A form is a separate contact route and is not an email substitute. Do not guess email patterns. Record each query, opened source, outcome or error, and route purpose in your notes so the next agent can continue from evidence rather than repeat the same failed search. Stop at this bounded search budget and clearly identify remaining gaps.';
    const improvement=await improvementContext(store,root,job);
    const accessReview=accessReviewContext(store,job);
    const program=programContext(store,job);
    if(program)program.data.sourceRepositories=await programSourceContext(store,root,job);
    const guided=program||accessReview||improvement||targeting||sales;
+   // Persist only replay identifiers and hashes. Raw messages and private gateway state stay out of telemetry.
+   const sourceRecords=[...(program?.data.sourceRepositories||[]),...(project?[{projectId,status:'available',snapshot:project}]:[]),...(improvement?.data.source?[{projectId:improvement.data.project.id,status:'available',snapshot:improvement.data.source,requestedSourceFiles:requiredSourcePaths(improvement.data.source.requestedSourceFiles||[],improvement.data.plan?.files||[],job.recovery?.requiredSourceFiles||[])}]:[])];
+   const previous=store.list('aiRuns').filter(run=>run.id!==usageRun.id&&run.evidenceManifest&&(run.jobId===job.id||(job.improvementId&&run.evidenceManifest.improvementId===job.improvementId)||(job.programId&&run.evidenceManifest.programId===job.programId&&run.evidenceManifest.taskKey===job.programTaskKey))).sort((a,b)=>Date.parse(b.startedAt)-Date.parse(a.startedAt))[0]?.evidenceManifest||null;
+   const evidenceManifest=createEvidenceManifest({job,runId:usageRun.id,sources:sourceRecords,data:guided?.data||{},previous});
+   active=store.put('jobs',{...active,evidenceManifest});store.put('aiRuns',{...store.get('aiRuns',usageRun.id),evidenceManifest});
+   if(guided&&(program||improvement)){guided.data.evidenceManifest=evidenceManifest;guided.data.reviewContract=reviewContract(guided.data,evidenceManifest);guided.instruction+=' Follow the supplied reviewContract. Source-acquisition ownership and retry limits are server-owned; agent text cannot grant permissions.';}
    const accessEligible=!program&&!advisory&&!improvement&&!targeting&&!accessReview&&!job.salesSearchId;
    const discussion=advisory?handoffAdvisoryContext(store,job):discussionContext(store,job);
    const salesReadingGuide=agent.id==='sales'?'Use plain words and short sentences. Aim for a fourth-grade reading level without talking down to the reader. Lead with one next step. Keep explanations short. Explain unfamiliar words. Give useful words to say on a call. Preserve exact phone numbers, prices and facts.':'';

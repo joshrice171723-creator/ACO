@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import {openStore,now} from '../server/store.js';
 import {team,canOwn,canUse} from '../server/team.js';
 import {fail,owned,owner,manager,text,email,sendable} from '../server/policy.js';
+import {prepareEmailApproval} from '../server/mailbox-evidence.js';
 import {previewMiddleware,mountDevUsers,viewUser} from '../server/dev-preview.js';
 import {salesRouter} from '../server/sales.js';
 import {targetingRouter} from '../server/targeting.js';
@@ -23,13 +24,13 @@ async function fixture(t,{local=true}={}){
  app.use(previewMiddleware({store,local}));
  mountDevUsers(app,{store,local});
  app.get('/api/session',(req,res)=>res.json({user:req.user,actualUser:req.actualUser,preview:req.preview,actingAs:req.actingAs,principal:req.session.userId}));
- const context={app,store,now,fail,owned,owner,manager,text,email,sendable,viewUser,team,canOwn,canUse,heartbeatSummary,
+ const context={app,store,now,fail,owned,owner,manager,text,email,sendable,prepareEmailApproval,viewUser,team,canOwn,canUse,heartbeatSummary,
   agentModel:()=>'',modelOptionsFor:()=>[],modelOptions:[],worker:{health:async()=>({})},
-  google:{load:id=>{mailCalls.push(['load',id]);return {email:'lou@example.invalid'};},send:async(id)=>{mailCalls.push(['send',id]);return {id:'synthetic-mail',threadId:'synthetic-thread'};},request:async(id)=>{mailCalls.push(['request',id]);return {messages:[]};}}};
+  google:{load:id=>{mailCalls.push(['load',id]);return {email:'lou@example.invalid',scope:'https://www.googleapis.com/auth/gmail.readonly'};},send:async(id)=>{mailCalls.push(['send',id]);return {id:'synthetic-mail',threadId:'synthetic-thread'};},request:async(id)=>{mailCalls.push(['request',id]);return {messages:[]};}}};
  // Use production business handlers with in-memory records and synthetic Google
  // responses; no worker, runtime configuration, sessions DB or live mailbox.
  vm.runInNewContext(source.slice(source.indexOf('const fields='),source.indexOf("app.post('/api/jobs'")),context);
- for(const prefix of ["app.get('/api/overview'",'function draftInput(',"app.post('/api/emails'","app.post('/api/emails/:id/send'","app.post('/api/suppressions'","app.post('/api/agents/:id/model'"])vm.runInNewContext(line(prefix),context);
+ for(const prefix of ["app.get('/api/overview'",'function draftInput(',"app.post('/api/emails'","app.post('/api/emails/:id/approve'","app.post('/api/emails/:id/send'","app.post('/api/suppressions'","app.post('/api/agents/:id/model'"])vm.runInNewContext(line(prefix),context);
  const syncStart=source.indexOf("app.post('/api/mail/sync'");
  vm.runInNewContext(source.slice(syncStart,source.indexOf("app.get('/api/replies'",syncStart)),context);
  app.use('/api/sales/targeting',targetingRouter({store}));
@@ -90,19 +91,19 @@ test('real business writes and reads execute as Lou, retain ownership guards and
 
 test('email draft, send and sync use only the effective mailbox, including sender checks',async t=>{
  const f=await fixture(t);
- const draft=await f.request('/api/emails',{method:'POST',body:{to:'recipient@example.invalid',subject:'Synthetic',body:'Synthetic message'}});
+ const draft=await f.request('/api/emails',{method:'POST',body:{to:'recipient@example.invalid',subject:'Synthetic',body:"I'm Joshua Rice's AI assistant, reaching out on his behalf. Synthetic message."}});
  assert.equal(draft.status,200);assert.equal(draft.body.senderId,f.lou.id);assert.equal(draft.body.ownerId,f.lou.id);
- f.store.put('emails',{...draft.body,status:'approved'});
+ assert.equal((await f.request(`/api/emails/${draft.body.id}/approve`,{method:'POST',body:{version:draft.body.version}})).status,200);
  assert.equal((await f.request(`/api/emails/${draft.body.id}/send`,{method:'POST'})).status,200);
  assert.equal((await f.request('/api/mail/sync',{method:'POST'})).status,200);
- assert.deepEqual(f.mailCalls,[['load',f.lou.id],['send',f.lou.id],['request',f.lou.id]]);
+ assert.ok(f.mailCalls.every(([,id])=>id===f.lou.id));assert.equal(f.mailCalls.filter(([kind])=>kind==='send').length,1);assert.equal(f.mailCalls.filter(([kind])=>kind==='request').length,2);const callsBeforeWrongSender=f.mailCalls.length;
  const wrong=f.store.add('emails',{ownerId:f.lou.id,senderId:f.founder.id,status:'approved'});
  assert.equal((await f.request(`/api/emails/${wrong.id}/send`,{method:'POST'})).status,403);
- assert.equal(f.mailCalls.length,3);assert.equal(f.audits().length,3);
+ assert.ok(f.mailCalls.slice(callsBeforeWrongSender).every(([kind,id])=>kind==='load'&&id===f.lou.id));assert.equal(f.audits().length,4);
  assert.equal((await f.request('/api/suppressions',{method:'POST',body:{email:'recipient@example.invalid',reason:'Synthetic opt-out'}})).status,200);
  assert.equal(f.store.suppressed('recipient@example.invalid'),true);
  assert.equal((await f.request('/api/emails',{method:'POST',body:{to:'recipient@example.invalid',subject:'Blocked',body:'Synthetic'}})).status,409);
- assert.equal(f.audits().length,4);
+ assert.equal(f.audits().length,5);
  assert.ok(f.store.db.prepare("SELECT * FROM events WHERE actor_id=? AND action='Added recipient suppression'").get(f.lou.id));
 });
 

@@ -30,3 +30,15 @@ test('one unavailable source does not discard the other source or invent inspect
  const f=fixture();const sources=await programSourceContext(f.store,'/synthetic/astra',f.job,async(root,priority,id)=>{if(id==='meta-clinic')throw Error('private detail');return {base:'synthetic'};});
  assert.equal(sources[0].status,'available');assert.equal(sources[1].status,'unavailable');assert.doesNotMatch(JSON.stringify(sources),/private detail/);
 });
+
+test('review source selection prioritizes cited task and dependency files and reports unavailable requests',async()=>{
+ const f=fixture({codeProjectId:'astra'}),program=f.store.get('programs'),task=program.tasks[0];
+ task.result={summary:'Mailbox producer is required.',evidence:['server/mailbox.js:41 - lookup record']};
+ task.recovery={requiredSourceFiles:['server/caller.js']};task.dependsOn=['contract'];
+ program.tasks.push({key:'contract',result:{evidence:['server/sales.js:10 - caller contract']}});
+ const calls=[];
+ const sources=await programSourceContext(f.store,'/synthetic/astra',f.job,async(root,priority,id,query)=>{calls.push({priority,query});return {base:'revision-a',files:[{path:'server/caller.js',content:'synthetic caller'}]};});
+ assert.deepEqual(calls[0].priority,['server/caller.js','server/mailbox.js','server/sales.js']);
+ assert.match(calls[0].query,/Mailbox producer/);assert.match(calls[0].query,/server\/mailbox.js/);
+ assert.deepEqual(sources[0].requestedSourceFiles,calls[0].priority);
+});

@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {requiredSourcePaths,createEvidenceManifest,reviewContract,recoveryForMissingSource} from '../server/review-evidence.js';
+
+const job={id:'synthetic-job',agentId:'qa',improvementId:'synthetic-case',improvementStage:'test'};
+const sources=[{projectId:'astra',status:'available',requestedSourceFiles:['server/sales.js','server/mailbox.js'],snapshot:{base:'revision-a',files:[{path:'server/sales.js',content:'export const send = false;',readOnly:false}],omittedDependencies:['server/mailbox.js']}}];
+const manifest=(extra={})=>createEvidenceManifest({job,runId:'attempt-1',sources,data:{diff:'- false\n+ true',checks:{passed:true,summary:'current tests passed'}},...extra});
+
+test('source requests are bounded, project relative and do not become file authorization',()=>{
+ assert.deepEqual(requiredSourcePaths({requiredSourceFiles:['server/mailbox.js','../server/private.js','C:/private/server/key.js','server/../private.js'],evidence:['server/sales.js:12 - contract','https://example.test/server/private.js'],deliverable:'Read `apps/web/src/example.tsx:22`.'}),['server/mailbox.js','server/sales.js','apps/web/src/example.tsx']);
+ assert.equal(requiredSourcePaths(Array.from({length:40},(_,i)=>'src/test'+i+'.js')).length,24);
+});
+
+test('manifest records exact revision/hash coverage and attempt lineage without raw source or private inputs',()=>{
+ const first=manifest(),second=manifest({runId:'attempt-2',previous:first,data:{diff:'- false\n+ true',checks:{passed:true,summary:'current tests passed'},privateSession:'fixture-secret',prompt:'private fixture prompt'}});
+ assert.equal(second.previousRunId,'attempt-1');assert.equal(second.previousEvidenceHash,first.evidenceHash);
+ assert.equal(second.repositories[0].base,'revision-a');assert.equal(second.repositories[0].files[0].sha256.length,64);
+ assert.deepEqual(second.repositories[0].unavailableRequestedFiles,['server/mailbox.js']);
+ assert.doesNotMatch(JSON.stringify(second),/fixture-secret|private fixture prompt|export const send/);
+ assert.equal(second.checks.passed,true);assert.notEqual(first.inputHash,second.inputHash);assert.equal(first.evidenceHash,second.evidenceHash);
+ const unchanged=manifest({runId:'another-run',previous:first});assert.equal(unchanged.evidenceHash,first.evidenceHash);
+ const changed=manifest({data:{diff:'- false\n+ true',checks:{passed:false,summary:'new failed assertion'}}});assert.notEqual(changed.evidenceHash,first.evidenceHash);
+});
+
+test('current review contract preserves failing checks and semantic responsibility without inventing tool execution',()=>{
+ const good=manifest(),bad=manifest({data:{diff:'- false\n+ true',checks:{passed:false,summary:'incorrect behavior'}}});
+ assert.equal(reviewContract({},good).currentChecks.passed,true);assert.equal(reviewContract({},bad).currentChecks.passed,false);
+ const instruction=reviewContract({},good).instructions;
+ assert.match(instruction,/current checks supersede/);assert.match(instruction,/passing check does not establish missing behavior/);assert.match(instruction,/Never claim you executed checks/);assert.match(instruction,/system owns acquiring/);
+});
+
+test('missing-source recovery assigns executable ownership, rejects identical evidence and caps retries',()=>{
+ const m=manifest(),result={approved:false,blocked:true,requiredSourceFiles:['server/mailbox.js'],blocker:'Need the lookup producer.'};
+ const recovery=recoveryForMissingSource({job,result,manifest:m});
+ assert.equal(recovery.status,'pending');assert.equal(recovery.acquisitionOwnerAgentId,'system');assert.equal(recovery.ownerAgentId,'qa');assert.equal(recovery.maxAttempts,1);
+ assert.equal(recoveryForMissingSource({job,result,manifest:m,previous:recovery}).status,'needs_attention');
+ assert.equal(recoveryForMissingSource({job,result,manifest:m,previous:{...recovery,attempts:1,fingerprint:'old'}}).status,'needs_attention');
+ assert.equal(recoveryForMissingSource({job,result:{...result,requiredSourceFiles:['server/sales.js']},manifest:m}).status,'needs_attention');
+ assert.equal(recoveryForMissingSource({job,result:{approved:true},manifest:m}),null);
+});

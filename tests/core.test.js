@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {openStore} from '../server/store.js';
 import {email,owned,owner,manager,sendable,editEmail} from '../server/policy.js';
+import {prepareEmailApproval} from '../server/mailbox-evidence.js';
 import {team,canUse} from '../server/team.js';
 import {encrypt,decrypt} from '../server/google.js';
 import {readNote,saveNote,saveRun,vaultFiles} from '../server/vault.js';
@@ -17,7 +18,7 @@ const store=()=>openStore(join(mkdtempSync(join(tmpdir(),'astra-test-')),'test.s
 test('employees cannot read another employee record',()=>{assert.throws(()=>owned(other,draft),{status:403});assert.equal(owned(user,draft),draft);assert.equal(owned(founder,draft),draft);});
 test('leadership and agent role access are enforced',()=>{assert.throws(()=>owner(user),{status:403});assert.throws(()=>manager(user),{status:403});assert.equal(canUse(user,team.find(a=>a.id==='ceo')),false);assert.equal(canUse(user,team.find(a=>a.id==='sales')),true);});
 test('mail validation rejects header injection and multiple recipients',()=>{for(const v of ['a@example.com\r\nBcc:other@example.com','a@example.com, b@example.com','bad','<a@example.com>'])assert.throws(()=>email(v),{status:400});assert.equal(email(' A@Example.invalid '),'a@example.invalid');});
-test('only exact approved drafts from connected sender can be sent',()=>{const s=store();sendable(draft,user,s);assert.throws(()=>sendable({...draft,status:'draft'},user,s),{status:409});assert.throws(()=>sendable(draft,founder,s),{status:403});s.db.close();});
+test('only exact approved drafts from connected sender can be sent',async()=>{const s=store();const connectedUser=s.add('users',{role:'sales'}),input=s.add('emails',{...draft,ownerId:connectedUser.id,senderId:connectedUser.id,status:'draft',body:"I'm Joshua Rice's AI assistant, reaching out on his behalf. Synthetic test inquiry."}),google={load:()=>({email:'sender@example.invalid',scope:'https://www.googleapis.com/auth/gmail.readonly'}),request:async()=>({messages:[]})};try{const approved=await prepareEmailApproval(s,google,connectedUser,input.id,{version:input.version});sendable(approved,connectedUser,s,google.load());assert.throws(()=>sendable({...approved,status:'draft'},connectedUser,s),{status:409});assert.throws(()=>sendable(approved,founder,s),{status:403});}finally{s.db.close();}});
 test('duplicate send states cannot send again',()=>{const s=store();for(const status of ['sending','sent','delivery_unknown'])assert.throws(()=>sendable({...draft,status},user,s),{status:409});s.db.close();});
 test('editing invalidates approval and attempted sends cannot be edited',()=>{const edited=editEmail(draft,{body:'Changed'});assert.equal(edited.status,'draft');assert.equal(edited.approvedBy,null);for(const status of ['sending','sent','delivery_unknown'])assert.throws(()=>editEmail({...draft,status},{body:'Changed'}),{status:409});});
 test('opt-outs prevent even previously approved sends',()=>{const s=store();s.suppress(draft.to,'Synthetic opt out');assert.throws(()=>sendable(draft,user,s),{status:409});s.db.close();});

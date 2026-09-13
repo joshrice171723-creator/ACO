@@ -13,7 +13,7 @@ test('contact enrichment verifies an official site and ranks a published named e
   if(value.startsWith('https://html.duckduckgo.com/html/'))return response('<a href="https://directory.example/item" class="result__a">Directory</a><a class="result__a" href="https://syntheticclinic.example/">Official</a>');
   if(value==='https://directory.example/item')return response('<h1>Another business</h1><p>900 Elsewhere Road, Other City</p>');
   if(value==='https://syntheticclinic.example/')return response('<h1>Synthetic Care Partners LLC</h1><p>100 Example Street, Sample City, IL 60601 · (202) 555-0100</p><a href="/contact">Contact us</a>');
-  if(value==='https://syntheticclinic.example/contact')return response('<h1>Contact Synthetic Care</h1><a href="mailto:avery.leader@syntheticclinic.example">Email Avery</a><form action="/request"></form>');
+  if(value==='https://syntheticclinic.example/contact')return response('<h1>Contact Synthetic Care</h1><a href="mailto:avery.leader@syntheticclinic.example">Email Avery</a><form action="/request"><input type="email"><textarea name="message"></textarea></form>');
   throw Error('Unexpected URL '+value);
  };
  const result=await enrichClinicContact(clinic,{fetcher,resolver});

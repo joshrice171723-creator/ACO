@@ -19,6 +19,8 @@ import {salesRouter} from './sales.js';
 import {targetingRouter} from './targeting.js';
 import {improvementsRouter} from './improvements.js';
 import {programsRouter,retryProgramJob,migrateProgramOwner} from './programs.js';
+import {mailboxRouter} from './mailbox-routes.js';
+import {prepareEmailApproval} from './mailbox-evidence.js';
 import {projectAccessRouter} from './project-access.js';
 import {libraryInfo,readLibrary} from './libraries.js';
 import {usageReport} from './usage.js';
@@ -36,7 +38,7 @@ const port=Number(process.env.PORT||4310),host=process.env.HOST||'127.0.0.1';
 const origin=process.env.APP_ORIGIN||`http://127.0.0.1:${port}`;
 const local=host==='127.0.0.1'&&new URL(origin).hostname==='127.0.0.1';
 if(!local&&(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.OWNER_EMAIL||process.env.COOKIE_SECURE!=='true'||!origin.startsWith('https://')))throw Error('Public mode requires Google OAuth, OWNER_EMAIL and HTTPS secure cookies.');
-const secrets=JSON.parse(readFileSync(resolve(root,'.runtime/secrets.json')));
+const secrets=JSON.parse(readFileSync(resolve(process.env.ASTRA_DATA_DIR||resolve(root,'.runtime'),'secrets.json')));
 const store=openStore(resolve(process.env.ASTRA_DATA_DIR||resolve(root,'.runtime'),'astra.sqlite'));
 const app=express();app.disable('x-powered-by');
 let draining=false,activeWrites=0,httpServer;
@@ -90,6 +92,7 @@ app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({
 app.use('/api/sales/targeting',targetingRouter({store}));
 app.use('/api/improvements',improvementsRouter({store,root}));
 app.use('/api/programs',programsRouter({store}));
+app.use('/api',mailboxRouter({store,google}));
 app.use('/api/project-access',projectAccessRouter({store}));
 app.use('/api/sales',salesRouter({store}));
 app.use('/api/jobs',handoffRouter({store}));
@@ -131,9 +134,9 @@ app.post('/api/agents/:id/pause',(req,res)=>{manager(req.user);if(!team.some(x=>
 function draftInput(body){const d={to:email(body.to),subject:text(body.subject,200),body:text(body.body,24000)};if(!d.subject||!d.body)fail(400,'Subject and body are required.');if(/[\r\n]/.test(d.subject))fail(400,'Subject must be a single line.');return d;}
 app.post('/api/emails',(req,res)=>{if(!['owner','manager','sales','operations'].includes(req.user.role))fail(403,'Email access required.');const d=draftInput(req.body);if(req.body.accountId)owned(req.user,store.get('accounts',req.body.accountId));if(store.suppressed(d.to))fail(409,'Recipient is on the do-not-contact list.');const r=store.add('emails',{...d,accountId:req.body.accountId||null,ownerId:req.user.id,senderId:req.user.id,status:'draft',approvedBy:null});store.log(req.user.id,'Created email draft',r.id);res.json(r);});
 app.patch('/api/emails/:id',(req,res)=>{const r=owned(req.user,store.get('emails',req.params.id));if(req.body.version!==r.version)fail(409,'Draft changed. Refresh first.');res.json(store.put('emails',editEmail(r,draftInput(req.body))));});
-app.post('/api/emails/:id/approve',(req,res)=>{const r=owned(req.user,store.get('emails',req.params.id));if(!['draft','rejected'].includes(r.status))fail(409,'Draft is no longer awaiting review.');if(req.body.version!==r.version)fail(409,'Draft changed. Review the current version.');if(store.suppressed(r.to))fail(409,'Recipient has opted out.');res.json(store.put('emails',{...r,status:'approved',approvedBy:req.user.id,approvedAt:now()}));store.log(req.user.id,'Approved exact email content',r.id);});
+app.post('/api/emails/:id/approve',async(req,res)=>{const draft=await prepareEmailApproval(store,google,req.user,req.params.id,req.body);res.json(draft);store.log(req.user.id,'Approved exact email content',draft.id);});
 app.post('/api/emails/:id/reject',(req,res)=>{const r=owned(req.user,store.get('emails',req.params.id));if(!['draft','approved'].includes(r.status))fail(409,'Cannot reject this email.');res.json(store.put('emails',{...r,status:'rejected'}));});
-app.post('/api/emails/:id/send',async(req,res)=>{const r=store.get('emails',req.params.id);sendable(r,req.user,store);const c=google.load(req.user.id);if(!c)fail(409,'Connect your mailbox first.');let draft=store.put('emails',{...r,status:'sending',attemptAt:now()});try{const result=await google.send(req.user.id,draft,c.email);draft=store.put('emails',{...draft,status:'sent',providerId:result.id,threadId:result.threadId,sentAt:now()});store.log(req.user.id,'Sent approved email',r.id);res.json(draft);}catch{store.put('emails',{...draft,status:'delivery_unknown',error:'Check Google Sent mail before any new send. Delivery outcome is uncertain.'});fail(502,'Delivery outcome is uncertain. Check Sent mail; Astra will not automatically retry.');}});
+app.post('/api/emails/:id/send',async(req,res)=>{const r=store.get('emails',req.params.id),c=google.load(req.user.id);sendable(r,req.user,store,c);if(!c)fail(409,'Connect your mailbox first.');let draft=store.put('emails',{...r,status:'sending',attemptAt:now()});try{const result=await google.send(req.user.id,draft,c.email);draft=store.put('emails',{...draft,status:'sent',providerId:result.id,threadId:result.threadId,sentAt:now()});store.log(req.user.id,'Sent approved email',r.id);res.json(draft);}catch{store.put('emails',{...draft,status:'delivery_unknown',error:'Check Google Sent mail before any new send. Delivery outcome is uncertain.'});fail(502,'Delivery outcome is uncertain. Check Sent mail; Astra will not automatically retry.');}});
 app.post('/api/suppressions',(req,res)=>{const address=email(req.body.email);store.suppress(address,text(req.body.reason||'Do not contact',400));store.log(req.user.id,'Added recipient suppression',address);res.json({ok:true});});
 app.get('/api/connections',(req,res)=>{const c=google.load(req.user.id);res.json({googleReady:googleReady(),google:c?{email:c.email,scopes:c.scope,connected:true}:null,redirectUri:origin+'/auth/google/callback',gatewayUrl:canManage(req.user)?process.env.OPENCLAW_URL||'http://127.0.0.1:18879':null,localMode:local});});
 app.post('/api/connections/google/disconnect',(req,res)=>{store.db.prepare('DELETE FROM connections WHERE user_id=?').run(req.user.id);store.log(req.user.id,'Disconnected Google in Astra',req.user.id);res.json({ok:true});});

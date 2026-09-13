@@ -9,6 +9,7 @@ import {openStore} from '../server/store.js';
 import {createProgram,validatePlan,schedulePrograms,finishProgram,programContext,canRunProgram,retryProgramJob,migrateProgramOwner,updateProgram,resolveProgramTask,programsRouter} from '../server/programs.js';
 import {finishImprovement,improvementContext} from '../server/improvements.js';
 import {sendable} from '../server/policy.js';
+import {prepareEmailApproval} from '../server/mailbox-evidence.js';
 import {editable} from '../server/engineering.js';
 import {agentPlaybook} from '../server/agent-playbooks.js';
 import {createWorker} from '../server/worker.js';
@@ -119,8 +120,8 @@ test('duplicate submissions and duplicate outputs do not create duplicate tasks 
 });
 
 test('external email completion needs the exact sent provider record; stale approvals cannot send',async t=>{
- const f=fixture(t),p=await plan(f,[task('email',{kind:'external'})]);await completeTask(f,p,'email',result({emailDraft:{to:'vendor@example.invalid',subject:'Synthetic inquiry',body:'Synthetic draft.'}}));
- let tsk=current(f,p,'email'),draft=f.store.get('emails',tsk.emailId);draft=f.store.put('emails',{...draft,status:'approved'});sendable(draft,f.user,f.store);
+ const f=fixture(t),p=await plan(f,[task('email',{kind:'external'})]);await completeTask(f,p,'email',result({emailDraft:{to:'vendor@example.invalid',subject:'Synthetic inquiry',body:"I'm Joshua Rice's AI assistant, reaching out on his behalf. Synthetic draft."}}));
+ let tsk=current(f,p,'email'),draft=f.store.get('emails',tsk.emailId);const google={load:()=>({email:'sender@example.invalid',scope:'https://www.googleapis.com/auth/gmail.readonly'}),request:async()=>({messages:[]})};draft=await prepareEmailApproval(f.store,google,f.user,draft.id,{version:draft.version});sendable(draft,f.user,f.store,google.load());
  assert.throws(()=>sendable({...draft,body:'Changed'},f.user,f.store),/changed/);
  const paused=updateProgram(f.store,f.user,p.id,{version:f.store.get('programs',p.id).version,action:'pause'});assert.throws(()=>sendable(draft,f.user,f.store),/changed/);updateProgram(f.store,f.user,p.id,{version:paused.version,action:'resume'});
  f.store.put('emails',{...draft,status:'delivery_unknown'});await schedulePrograms(f.store,f.root);assert.equal(current(f,p,'email').status,'waiting_external');

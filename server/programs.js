@@ -4,9 +4,11 @@ import {fail,text,email} from './policy.js';
 import {team} from './team.js';
 import {createJob} from './jobs.js';
 import {now} from './store.js';
-import {startProgramImprovement} from './improvements.js';
-import {mergeEngineering} from './engineering.js';
-import {projectRoot,defaultProjectAgents} from './projects.js';
+import {startProgramImprovement,improvementHoldsCapacity,normalizeBlockedImprovements} from './improvements.js';
+import {mergeEngineering,sourceSnapshot} from './engineering.js';
+import {recoveryForMissingSource} from './review-evidence.js';
+import {programProgress} from './program-progress.js';
+import {projectRoot,defaultProjectAgents,assignmentProject} from './projects.js';
 
 const kinds=['research','draft','decision','external','build','self_improvement'];
 const live=['queued','running'];
@@ -14,7 +16,7 @@ const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('h
 function transaction(store,fn){store.db.exec('BEGIN IMMEDIATE');try{const result=fn();store.db.exec('COMMIT');return result;}catch(e){store.db.exec('ROLLBACK');throw e;}}
 function founder(store,user){const current=user&&store.get('users',user.id);if(!current||current.disabled||current.role!=='owner')fail(403,'Founder access required.');return current;}
 function ownedProgram(store,user,id){founder(store,user);const p=store.get('programs',id);if(!p)fail(404,'Project not found.');if(p.ownerId!==user.id)fail(403,'This project belongs to another founder.');return p;}
-function saveTask(store,p,task){return store.put('programs',{...p,tasks:p.tasks.map(t=>t.key===task.key?task:t)});}
+function saveTask(store,p,task){const previous=p.tasks.find(t=>t.key===task.key);const saved=store.put('programs',{...p,tasks:p.tasks.map(t=>t.key===task.key?task:t)});if(task.status==='completed'&&previous?.status!=='completed'&&!store.list('outcomeEvents').some(e=>e.programId===p.id&&e.taskKey===task.key&&e.taskRevision===task.revision))store.add('outcomeEvents',{ownerId:p.ownerId,programId:p.id,taskKey:task.key,taskRevision:task.revision,kind:task.codeEvidence?'integrated_code':task.result?.noChange?'source_assessment':task.kind,commit:task.codeEvidence?.commit||null,reviewJobId:task.review?.jobId||null,acceptedAt:task.completedAt||now(),authorAgentId:task.result?.authorAgentId||task.agentId});return saved;}
 function currentNoChangeReport(store,p,task,c){const job=c&&store.get('jobs',c.jobId);return c?.status==='no_change'&&c.ownerId===p.ownerId&&c.programId===p.id&&c.programTaskKey===task.key&&c.programTaskRevision===task.revision&&job?.status==='completed'&&job.ownerId===p.ownerId&&job.improvementId===c.id&&job.improvementStage==='discover'&&team.some(agent=>agent.id===job.agentId);}
 function event(store,p,action){store.log(p.ownerId,action,p.id);}
 function required(value,max){const s=text(value,max);if(!s)fail(400,'A nonempty description is required.');return s;}
@@ -132,6 +134,10 @@ export function finishProgram(store,job,output){
  if(!job.programId)return;
  return transaction(store,()=>{
   let {p,task}=currentJob(store,job);const value=parse(output);required(value.summary,8000);
+  if(task){
+   const recovery=recoveryForMissingSource({job,result:value,manifest:store.get('jobs',job.id)?.evidenceManifest,previous:task.recovery});
+   if(recovery){saveTask(store,p,{...task,status:recovery.status==='pending'?'recovering':'needs_input',recovery:{...recovery,resumeStage:job.programStage},error:recovery.reason});return;}
+  }
   if(job.programStage==='plan'){
    const tasks=validatePlan(value,p.codeProjectId);store.put('programs',{...p,phase:'working',summary:value.summary,tasks,planError:null});event(store,p,'Atlas created the project task plan');return;
   }
@@ -152,7 +158,7 @@ export function finishProgram(store,job,output){
   if(job.programStage!=='review'||!task.result||task.resultHash!==digest(task.result))fail(409,'Work changed after it was submitted for review.');
   const review={summary:value.summary,approved:value.approved===true,agentId:job.agentId,jobId:job.id,resultHash:task.resultHash,at:now()};
   if(job.agentId===(task.result.noChange?task.result.authorAgentId:task.agentId))fail(403,'A different teammate must review the work.');
-  if(!review.approved){saveTask(store,p,{...task,review,status:task.attempts<3?'pending':'needs_input',attempts:task.attempts+1,feedback:value.summary,error:task.attempts<3?null:'The team needs help after three revisions.'});return;}
+  if(!review.approved){const rejectedEvidenceHash=digest({deliverable:task.result.deliverable,evidence:task.result.evidence,noChange:task.result.noChange}),unchanged=task.rejectedEvidenceHash===rejectedEvidenceHash,canRetry=task.attempts<3&&!unchanged;saveTask(store,p,{...task,review,rejectedEvidenceHash,status:canRetry?'pending':'needs_input',attempts:task.attempts+1,feedback:value.summary,error:canRetry?null:unchanged?'The same deliverable was rejected again without changed evidence. Atlas owns recovery.':'The team needs help after three revisions.',recovery:canRetry?task.recovery:{kind:'review_recovery',ownerAgentId:'ceo',status:'needs_attention',reason:value.summary}});return;}
   let status=value.needsFounder===true||task.kind==='decision'?'needs_input':task.kind==='external'?'waiting_external':'completed';
   let emailId=task.emailId;
   if(status==='waiting_external'&&task.result.emailDraft&&!emailId){
@@ -176,10 +182,11 @@ function retryPureJob(store,job){
 
 export async function schedulePrograms(store,root){
  if(store.setting('paused',false))return;
+ normalizeBlockedImprovements(store);
  for(const initial of store.list('programs').filter(p=>p.status==='active')){
   let p=store.get('programs',initial.id);const actor=store.get('users',p.ownerId);if(!actor||actor.disabled||actor.role!=='owner')continue;
   // A code stage queues its successor before its own job settles. Reserve that slot.
-  const room=()=>store.list('jobs').filter(j=>j.ownerId===p.ownerId&&live.includes(j.status)).length<(store.list('improvements').some(c=>c.ownerId===p.ownerId&&['discover','review','build','test','accept'].includes(c.status))?4:5);
+  const room=()=>store.list('jobs').filter(j=>j.ownerId===p.ownerId&&live.includes(j.status)).length<(store.list('improvements').some(c=>c.ownerId===p.ownerId&&improvementHoldsCapacity(store,c))?4:5);
   if(p.phase==='planning'){
    const job=p.planJobId&&store.get('jobs',p.planJobId);
    if(!job&&room())transaction(store,()=>queue(store,p,null,'plan'));
@@ -188,6 +195,22 @@ export async function schedulePrograms(store,root){
   }
   for(const original of p.tasks){
    p=store.get('programs',p.id);if(p.status!=='active'||store.setting('paused',false))break;let task=p.tasks.find(t=>t.key===original.key);
+   if(task.status==='recovering'){
+    if(!room())continue;
+    const recovery=task.recovery,projectId=task.projectId||(p.codeProjectId==='all'?null:p.codeProjectId);
+    try{
+     if(!projectId||!['astra','meta-clinic'].includes(projectId))throw Error('Source acquisition requires a selected code project.');
+     assignmentProject(store.get('users',p.ownerId),task.recovery.ownerAgentId,projectId,store);
+     const source=await sourceSnapshot(projectRoot(root,projectId),recovery.requiredSourceFiles,projectId,task.description);
+     const fresh=store.get('programs',p.id),current=fresh.tasks.find(t=>t.key===task.key);
+     if(fresh.status!=='active'||fresh.ownerId!==p.ownerId||current.revision!==task.revision||current.status!=='recovering'||current.recovery?.fingerprint!==recovery.fingerprint||store.setting('paused',false))continue;
+     assignmentProject(store.get('users',fresh.ownerId),recovery.ownerAgentId,projectId,store);
+     if(!recovery.requiredSourceFiles.every(path=>source.files.some(f=>f.path===path)))throw Error('Requested source remains unavailable within the selected project.');
+     const saved=saveTask(store,fresh,{...current,recovery:{...recovery,status:'acquired',attempts:1,base:source.base,acquiredAt:now()},error:null});
+     transaction(store,()=>queue(store,saved,saved.tasks.find(t=>t.key===task.key),recovery.resumeStage));event(store,saved,'System acquired source and assigned recovery review');
+    }catch(e){const fresh=store.get('programs',p.id),current=fresh.tasks.find(t=>t.key===task.key);if(fresh.ownerId===p.ownerId&&fresh.status==='active'&&current.revision===task.revision&&current.status==='recovering'&&current.recovery?.fingerprint===recovery.fingerprint)saveTask(store,fresh,{...current,status:'needs_input',recovery:{...recovery,status:'needs_attention'},error:e.message});}
+    continue;
+   }
    if(task.improvementId&&task.status==='needs_input'){
     const c=store.get('improvements',task.improvementId),j=c&&store.get('jobs',c.jobId);
     const noChange=!task.result?.noChange&&currentNoChangeReport(store,p,task,c);
@@ -221,7 +244,7 @@ export async function schedulePrograms(store,root){
     if(store.list('jobs').filter(j=>j.ownerId===p.ownerId&&live.includes(j.status)).length>=4)continue;
     const projectId=task.kind==='self_improvement'?'astra':task.projectId||(p.codeProjectId==='all'?null:p.codeProjectId);
     if(!projectId){saveTask(store,p,{...task,status:'needs_input',error:'Choose a code project before enabling code changes.'});continue;}
-    if(store.list('improvements').some(c=>c.projectId===projectId&&['discover','review','build','test','accept','ready'].includes(c.status)))continue;
+    if(store.list('improvements').some(c=>(c.projectId||'astra')===projectId&&improvementHoldsCapacity(store,c)))continue;
     transaction(store,()=>{const c=startProgramImprovement(store,p,task,projectId);saveTask(store,p,{...task,status:'building',improvementId:c.id});});
    }else transaction(store,()=>queue(store,p,task,'work'));
   }
@@ -268,7 +291,8 @@ export function resolveProgramTask(store,user,id,key,body){return transaction(st
 
 export function programsRouter({store}){
  const router=Router();router.use((req,res,next)=>{founder(store,req.user);if(req.actingAs)fail(403,'Return to your founder workspace.');next();});
- router.get('/',(req,res)=>res.json({programs:store.list('programs').filter(p=>p.ownerId===req.user.id),paused:store.setting('paused',false),pauseReason:store.setting('pauseReason',null)}));
+ router.get('/',(req,res)=>res.json({programs:store.list('programs').filter(p=>p.ownerId===req.user.id).map(p=>({...p,operational:programProgress(store,p)})),paused:store.setting('paused',false),pauseReason:store.setting('pauseReason',null)}));
+ router.post('/:id/effort',(req,res)=>{const p=ownedProgram(store,req.user,req.params.id),minutes=req.body.minutes,baselineMinutes=req.body.baselineMinutes;if(!Number.isFinite(minutes)||minutes<0||minutes>1440||baselineMinutes!==undefined&&(!Number.isFinite(baselineMinutes)||baselineMinutes<0||baselineMinutes>10080))fail(400,'Enter actual review minutes and, optionally, an estimated manual baseline.');res.status(201).json(store.add('effortMeasurements',{ownerId:req.user.id,programId:p.id,minutes,baselineMinutes:baselineMinutes??null,basis:text(req.body.basis??'',1000),measuredAt:now(),source:'founder_reported'}));});
  router.post('/',(req,res)=>res.status(201).json(createProgram(store,req.user,req.body)));
  router.post('/:id',(req,res)=>res.json(updateProgram(store,req.user,req.params.id,req.body)));
  router.post('/:id/tasks/:key',(req,res)=>res.json(resolveProgramTask(store,req.user,req.params.id,req.params.key,req.body)));
