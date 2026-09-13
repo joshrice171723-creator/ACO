@@ -53,6 +53,81 @@ test('contact enrichment propagates cancellation instead of importing partial ev
  await assert.rejects(()=>enrichClinicContact(clinic,{fetcher,resolver,signal:controller.signal}),error=>error.name==='AbortError');
 });
 
+function parentFixture({relationship=true,existingEmail=false,listingEmail='jordan@parentcare.example',listingName='Sample Community Care Inc',hidden=false,unavailable=false}={}){
+ const queries=[];
+ const fetcher=async value=>{
+  const url=new URL(value);
+  if(url.hostname==='html.duckduckgo.com'){
+   const query=url.searchParams.get('q');queries.push(query);
+   if(query.includes('administrative business'))return response('<a class="result__a" href="https://www.mightycause.com/organization/sample-community-care">Organization</a>');
+   if(query.includes('email')||query.includes('operated by'))return response('No results');
+   return response('<a class="result__a" href="https://parentcare.example/synthetic-care">Clinic</a>');
+  }
+  if(url.hostname==='parentcare.example')return response(`<title>Synthetic Care Partners LLC${relationship?' &mdash; Sample Community Care Inc':''}</title><h1>Synthetic Care Partners LLC</h1><p>100 Example Street, Sample City, IL 60601 · 202-555-0100</p>${existingEmail?'<p>office@parentcare.example</p>':''}`);
+  if(url.hostname==='www.mightycause.com'){
+   if(unavailable)throw Error('Unavailable');
+   return response(`<h1>${listingName}</h1><p>20 Older Street, Sample City, IL 60601</p>${hidden?'<script>"'+listingEmail+'"</script>':'<p>'+listingEmail+'</p>'}<footer>support@mightycause.com</footer>`);
+  }
+  throw Error('Unexpected URL');
+ };
+ return {fetcher,queries};
+}
+
+test('missing clinic email follows its named parent to a public listing and keeps both evidence links',async()=>{
+ const {fetcher,queries}=parentFixture();const result=await enrichClinicContact(clinic,{fetcher,resolver});
+ assert.equal(result.email,'jordan@parentcare.example');assert.equal(result.emailStatus,'parent_organization_published');
+ assert.equal(result.contactRoute,'parent_organization_published');assert.equal(result.contactName,clinic.contactName);
+ assert.ok(result.sources.some(source=>source.url==='https://parentcare.example/synthetic-care'));
+ assert.ok(result.sources.some(source=>source.url==='https://www.mightycause.com/organization/sample-community-care'));
+ assert.match(result.notes,/parent organization, Sample Community Care Inc/);
+ assert.ok(queries.some(query=>query.includes('"Sample Community Care Inc"')&&query.includes('administrative business')));
+});
+
+test('parent fallback does not run or replace an existing published clinic email',async()=>{
+ const {fetcher,queries}=parentFixture({existingEmail:true});const result=await enrichClinicContact(clinic,{fetcher,resolver});
+ assert.equal(result.email,'office@parentcare.example');assert.equal(queries.length,1);
+});
+
+test('parent fallback requires an evidenced relationship, the matching organization, and a visible email',async()=>{
+ for(const settings of [{relationship:false},{listingName:'Unrelated Community Care Inc'},{hidden:true},{listingEmail:'support@mightycause.com'},{unavailable:true}]){
+  const {fetcher}=parentFixture(settings);const result=await enrichClinicContact(clinic,{fetcher,resolver});
+  assert.equal(result.email,'',JSON.stringify(settings));assert.equal(result.contactRoute,'authorized_official_phone');
+  assert.equal(result.website,'https://parentcare.example/');
+ }
+});
+
+test('parent email cannot be inferred from the parent name or an email pattern',async()=>{
+ const {fetcher}=parentFixture({listingEmail:'Use firstname at our domain. No address is published.'});
+ const result=await enrichClinicContact(clinic,{fetcher,resolver});assert.equal(result.email,'');
+});
+
+test('hidden script emails and form placeholders do not suppress the parent fallback',async()=>{
+ const fixture=parentFixture();const fetcher=async url=>{
+  const result=await fixture.fetcher(url);if(new URL(url).hostname!=='parentcare.example')return result;
+  return response((await result.text())+'<script>const email="user@domain.com"; const developer="dev@platform.example";</script><input placeholder="your@email.com">');
+ };
+ const result=await enrichClinicContact(clinic,{fetcher,resolver});assert.equal(result.email,'jordan@parentcare.example');assert.equal(result.emailStatus,'parent_organization_published');
+});
+
+test('an explicit operated-by statement also establishes the parent relationship',async()=>{
+ const fixture=parentFixture();const fetcher=async url=>{
+  const result=await fixture.fetcher(url);if(new URL(url).hostname!=='parentcare.example')return result;
+  return response((await result.text()).replace(' &mdash; Sample Community Care Inc','')+'<p>Synthetic Care is operated by Sample Community Care Inc.</p>');
+ };
+ const result=await enrichClinicContact(clinic,{fetcher,resolver});assert.equal(result.email,'jordan@parentcare.example');
+});
+
+test('a search verification challenge is reported as unavailable research, not an empty search',async()=>{
+ const result=await enrichClinicContact(clinic,{fetcher:async()=>response('<form id="challenge-form">Human verification required</form>',202),resolver});
+ assert.equal(result.email,'');assert.equal(result.enrichmentStatus,'research_unavailable');
+});
+
+test('cancellation during the parent listing search still propagates',async()=>{
+ const controller=new AbortController(),fixture=parentFixture();
+ const fetcher=async url=>{if(new URL(url).searchParams.get('q')?.includes('administrative business')){controller.abort();throw new DOMException('Stopped','AbortError');}return fixture.fetcher(url);};
+ await assert.rejects(()=>enrichClinicContact(clinic,{fetcher,resolver,signal:controller.signal}),error=>error.name==='AbortError');
+});
+
 test('contact enrichment refuses search or website hosts that resolve privately',async()=>{
  let fetched=false;const fetcher=async()=>{fetched=true;return response('unexpected');},privateResolver=async()=>[{address:'127.0.0.1',family:4}];
  const result=await enrichClinicContact(clinic,{fetcher,resolver:privateResolver});

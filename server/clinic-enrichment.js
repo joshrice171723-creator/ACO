@@ -2,12 +2,12 @@ import {isIP} from 'node:net';
 import {lookup as resolveHost} from 'node:dns/promises';
 
 const SEARCH_URL='https://html.duckduckgo.com/html/';
-const THIRD_PARTY_HOSTS=['npiregistry.cms.hhs.gov','npi-lookup.org','npino.com','medicarelist.com','healthgrades.com','vitals.com','doximity.com','linkedin.com','facebook.com','instagram.com','yelp.com','mapquest.com','yellowpages.com','zoominfo.com','rocketreach.co'];
+const THIRD_PARTY_HOSTS=['npiregistry.cms.hhs.gov','npi-lookup.org','npino.com','medicarelist.com','healthgrades.com','vitals.com','doximity.com','linkedin.com','facebook.com','instagram.com','yelp.com','mapquest.com','yellowpages.com','zoominfo.com','rocketreach.co','mightycause.com','guidestar.org','charitynavigator.org','candid.org'];
 const ROLE_INBOXES=new Set(['admin','appointments','business','care','clinic','contact','director','frontdesk','hello','info','manager','marketing','office','outreach','sales','support']);
 const PAGE_WORDS=/(?:about|contact|leadership|management|our-team|providers|staff|careers|privacy|press|news)/i;
 const CORPORATE_WORDS=new Set(['a','an','and','at','clinic','clinics','company','complete','corporation','health','healthcare','inc','incorporated','llc','llp','medical','of','the']);
 
-const decodeHtml=value=>String(value||'').replace(/&amp;/gi,'&').replace(/&#x27;/gi,"'").replace(/&#39;/g,"'").replace(/&quot;/gi,'"').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>');
+const decodeHtml=value=>String(value||'').replace(/&amp;/gi,'&').replace(/&#x27;|&#39;|&rsquo;|&lsquo;/gi,"'").replace(/&mdash;/gi,'—').replace(/&ndash;/gi,'–').replace(/&nbsp;/gi,' ').replace(/&quot;/gi,'"').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>');
 const textOf=html=>decodeHtml(String(html||'').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')).trim();
 const normalized=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const digits=value=>String(value||'').replace(/\D/g,'').slice(-10);
@@ -47,8 +47,10 @@ const emailKind=(email,contactName)=>{
  return 'published_business';
 };
 const extractEmails=html=>{
- const decoded=decodeHtml(html),found=decoded.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[];
- return [...new Set(found.map(value=>value.toLowerCase().replace(/[),.;:]+$/,'')))].filter(value=>!/(?:example\.(?:com|org|net)|email\.com)$/.test(value)&&!value.startsWith('noreply@')&&!value.startsWith('no-reply@'));
+ const visible=String(html||'').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<!--[\s\S]*?-->/g,' ');
+ const published=textOf(visible)+' '+[...visible.matchAll(/href\s*=\s*["']mailto:([^"'?]+)/gi)].map(match=>decodeHtml(match[1])).join(' ');
+ const found=published.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)||[];
+ return [...new Set(found.map(value=>value.toLowerCase().replace(/[),.;:]+$/,'')))].filter(value=>!/(?:example\.(?:com|org|net)|email\.com|domain\.com)$/.test(value)&&!value.startsWith('noreply@')&&!value.startsWith('no-reply@'));
 };
 const extractLinks=(html,base)=>[...String(html||'').matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)].map(match=>publicUrl(match[1],base)).filter(Boolean);
 const pagePriority=url=>/(?:contact|appointment|request)/i.test(url.pathname)?0:/(?:leadership|management|our-team|staff)/i.test(url.pathname)?1:/(?:about|providers)/i.test(url.pathname)?2:3;
@@ -78,7 +80,11 @@ async function fetchText(url,{signal,fetcher,resolver}){
  throw Error('Too many public-page redirects.');
 }
 const contactRoute=clinic=>clinic.email?clinic.emailStatus:clinic.contactFormUrl?'official_contact_form':clinic.contactPhone?'authorized_official_phone':clinic.phone?'clinic_phone':'none';
-async function searchPublicWeb(queryText,options){const query=new URL(SEARCH_URL);query.search=new URLSearchParams({q:queryText});return searchLinks((await fetchText(query,options)).html);}
+async function searchPublicWeb(queryText,options){
+ const query=new URL(SEARCH_URL);query.search=new URLSearchParams({q:queryText});const {html}=await fetchText(query,options);
+ if(/challenge-form|anomaly-modal/i.test(html))throw Error('Public search requires a human verification check.');
+ return searchLinks(html);
+}
 const pageIdentifiesClinic=(clinic,pageText)=>nameMatches(clinic,pageText)||(!!clinic.contactName&&normalized(pageText).includes(normalized(clinic.contactName))&&(addressMatches(clinic.address,pageText)||phoneMatches(clinic,pageText)));
 async function findThirdPartyEmail(clinic,seedLinks,options){
  const location=String(clinic.address||'').split(',').slice(-3,-1).join(' '),query=[clinic.contactName&&`"${clinic.contactName}"`,`"${clinic.name}"`,location,'email'].filter(Boolean).join(' ');let searched=[];
@@ -91,6 +97,55 @@ async function findThirdPartyEmail(clinic,seedLinks,options){
    if(emails.length)return {email:emails.find(email=>emailKind(email,clinic.contactName)==='published_named')||emails[0],url:page.url.href};
   }catch(error){if(error?.name==='AbortError'||options.signal?.aborted)throw error;}
  }
+ return null;
+}
+
+// An operating organization must be named on a page identifying this clinic.
+// A shared town, search snippet, or a similar business name is not a relationship.
+function parentNames(clinic,page){
+ const candidates=[],plain=textOf(page.html);
+ for(const match of plain.matchAll(/(?:operated by|owned by|a (?:program|division|service) of|part of)\s+([^.!?;|]{5,160})/gi))candidates.push(match[1]);
+ const title=textOf(page.html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'');
+ const parts=title.split(/\s+[—–|]\s+|\s+-\s+/).map(part=>part.trim());
+ if(parts.length===2&&nameMatches(clinic,parts[0]))candidates.push(parts[1]);
+ return [...new Set(candidates.map(name=>name.replace(/[,\s.]+$/,'').trim()))].filter(name=>{
+  const words=nameTokens(name);return words.length>=2&&!nameMatches(clinic,name)&&!/@|https?:|contact us|home page/i.test(name);
+ }).slice(0,2);
+}
+async function findParentEmail(clinic,pages,options){
+ const callerSignal=options.signal,timeout=AbortSignal.timeout(30000);
+ options={...options,signal:callerSignal?AbortSignal.any([callerSignal,timeout]):timeout};
+ const location=String(clinic.address||'').split(',').map(part=>part.trim()).filter(Boolean),stateIndex=location.findIndex(part=>/^[A-Z]{2}(?:\s+\d{5})?$/.test(part));
+ const city=stateIndex>0?location[stateIndex-1]:location.at(-3)||'',evidence=[...pages];
+ try{
+  if(!evidence.some(page=>parentNames(clinic,page).length)){
+   const results=await searchPublicWeb(`"${clinic.name}" ${city} parent organization administration`,options);
+   for(const url of results.filter(url=>!thirdPartyHost(url.hostname)).slice(0,3)){
+    try{const page=await fetchText(url,options),plain=textOf(page.html);if(nameMatches(clinic,plain)&&(addressMatches(clinic.address,plain)||phoneMatches(clinic,plain)))evidence.push(page);}
+    catch(error){if(options.signal?.aborted)throw error;}
+   }
+  }
+  const searchedParents=new Set();
+  for(const relationship of evidence){
+   if(!nameMatches(clinic,textOf(relationship.html)))continue;
+   for(const parent of parentNames(clinic,relationship)){
+    const key=normalized(parent);if(searchedParents.has(key))continue;
+    if(searchedParents.size>=2)return null;searchedParents.add(key);
+    const results=await searchPublicWeb(`"${parent}" ${city} administrative business contact email nonprofit directory`,options);
+    for(const url of results.slice(0,5)){
+     try{
+      const page=await fetchText(url,options),plain=textOf(page.html);
+      const headings=[...page.html.matchAll(/<(?:h1|title)\b[^>]*>([\s\S]*?)<\/(?:h1|title)>/gi)].map(match=>textOf(match[1]));
+      const parentKey=nameTokens(parent).join(' ');
+      if(!headings.some(heading=>nameTokens(heading).join(' ').includes(parentKey))||!city||!normalized(plain).includes(normalized(city)))continue;
+      const official=page.url.origin===relationship.url.origin&&!thirdPartyHost(page.url.hostname);
+      const emails=extractEmails(page.html).filter(email=>official||!hostMatches(page.url.hostname.replace(/^www\./,''),email.split('@')[1])&&!hostMatches(email.split('@')[1],page.url.hostname.replace(/^www\./,'')));
+      if(emails.length===1)return {email:emails[0],parent,url:page.url.href,relationshipUrl:relationship.url.href};
+     }catch(error){if(options.signal?.aborted)throw error;}
+    }
+   }
+  }
+ }catch(error){if(callerSignal?.aborted)throw error;}
  return null;
 }
 
@@ -117,7 +172,13 @@ export async function enrichClinicContact(clinic,{signal,fetcher=fetch,resolver=
   const emails=pool.map(item=>({...item,status:emailKind(item.email,clinic.contactName)})).sort((a,b)=>rank[a.status]-rank[b.status]);const best=emails[0];
   const thirdParty=best?null:await findThirdPartyEmail(clinic,candidates.filter(url=>thirdPartyHost(url.hostname)),options),sources=[...(clinic.sources||[])];for(const page of pages){if((best&&page.url.href===best.url)||page===verified||page.url.href===contactFormUrl){if(!sources.some(source=>source.url===page.url.href))sources.push({url:page.url.href,label:page===verified?'Verified clinic website':best&&page.url.href===best.url?'Published business email':'Clinic contact page'});}}
   if(thirdParty&&!sources.some(source=>source.url===thirdParty.url))sources.push({url:thirdParty.url,label:'Third-party page publishing this email'});
-  const result={...base,website:verified?origin+'/':'',websiteStatus:verified?'verified':'not_found',email:best?.email||thirdParty?.email||'',emailStatus:best?.status||thirdParty&&'third_party_published'||'not_found',contactFormUrl,contactRoute:'none',sources:sources.slice(0,10),enrichmentStatus:verified?'completed':candidates.length?'no_verified_website':'no_website_candidates'};
+  const parent=best||thirdParty?null:await findParentEmail(clinic,pages,options);
+  if(parent){
+   // Reserve space for both links so the evidence chain survives import.
+   sources.splice(8);
+   sources.push({url:parent.relationshipUrl,label:`Clinic's operating organization: ${parent.parent}`},{url:parent.url,label:'Published contact for the parent organization'});
+  }
+  const result={...base,website:verified?origin+'/':'',websiteStatus:verified?'verified':'not_found',email:best?.email||thirdParty?.email||parent?.email||'',emailStatus:best?.status||(thirdParty?'third_party_published':parent?'parent_organization_published':'not_found'),contactFormUrl,contactRoute:'none',sources:sources.slice(0,10),notes:[clinic.notes,parent&&`Published contact for the parent organization, ${parent.parent}. The source does not confirm the email owner's current role or whether the mailbox still works.`].filter(Boolean).join('\n\n'),enrichmentStatus:verified?'completed':candidates.length?'no_verified_website':'no_website_candidates'};
   result.contactRoute=contactRoute(result);return result;
  }catch(error){
   if(error?.name==='AbortError'||signal?.aborted)throw error;

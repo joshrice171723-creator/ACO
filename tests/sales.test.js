@@ -62,6 +62,15 @@ test('directory evidence overrides invented Nova contact fields and survives app
  assert.equal(candidate.email,'director@verified.example');assert.equal(candidate.contactName,'Synthetic Leader');assert.equal(candidate.contactPhone,'202-555-0199');assert.equal(candidate.website,'https://verified.example/');assert.deepEqual(candidate.sources,seeded.sources);
  const approved=await request(`/candidates/${candidate.id}/approve`,'POST',{version:candidate.version});assert.equal(approved.data.account.phone,'202-555-0199');assert.equal(approved.data.account.officePhone,'202-555-0100');
 });
+test('parent organization contact evidence survives discovery import and account approval',async t=>{
+ const {store,request}=await fixture(t),s=(await request('/searches','POST',search)).data,job=store.get('jobs',s.jobId);
+ const seeded=clinic({email:'jordan@parentcare.example',emailStatus:'parent_organization_published',contactRoute:'parent_organization_published',notes:'Published contact for the parent organization, Sample Community Care.',sources:[{url:'https://clinic.example/about',label:'Clinic operating organization'},{url:'https://directory.example/parent',label:'Published contact for the parent organization'}]});
+ store.put('salesSearches',{...store.get('salesSearches',s.id),directorySnapshot:{clinics:[seeded]}});
+ ingestSalesOutput(store,job,output([clinic({sources:seeded.sources})]));const candidate=store.list('salesCandidates')[0];
+ assert.equal(candidate.email,seeded.email);assert.equal(candidate.emailStatus,'parent_organization_published');assert.deepEqual(candidate.sources,seeded.sources);
+ const approved=await request(`/candidates/${candidate.id}/approve`,'POST',{version:candidate.version});
+ assert.equal(approved.data.account.email,seeded.email);assert.deepEqual(approved.data.account.sources,seeded.sources);assert.match(approved.data.account.notes,/parent organization/);
+});
 test('approval is atomic, stale-safe, idempotent and owned; edits preserve sources and do not authorize outreach',async t=>{
  const {store,request}=await fixture(t);const s=(await request('/searches','POST',search)).data;ingestSalesOutput(store,store.get('jobs',s.jobId),output());let c=store.list('salesCandidates')[0];
  assert.equal((await request(`/candidates/${c.id}/approve`,'POST',{version:c.version},'other')).status,403);

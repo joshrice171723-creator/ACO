@@ -6,7 +6,7 @@ import NovaWorkbook from './NovaWorkbook.jsx';
 
 const date=v=>v?new Date(v).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
 const safeLink=value=>{try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}};
-const emailLabel=status=>({published_named:'Published for this person',published_clinic:'Published clinic inbox',published_business:'Published business email',third_party_published:'Published by a third-party source',human_entered_unverified:'Entered manually · not verified',not_found:'No published email found'}[status]||'Not verified');
+const emailLabel=status=>({published_named:'Published for this person',published_clinic:'Published clinic inbox',published_business:'Published business email',third_party_published:'Published by a third-party source',parent_organization_published:'Published contact for the parent organization',human_entered_unverified:'Entered manually · not verified',not_found:'No published email found'}[status]||'Not verified');
 const websiteLabel=status=>({verified:'Matched by clinic name and contact details',human_entered_unverified:'Entered manually · not verified',not_found:'Official website not found'}[status]||'Not verified');
 const routeLabel=c=>c.email?`Email ${c.email}`:c.contactFormUrl?'Use the clinic contact form':c.contactPhone?`Call ${c.contactName||'the listed decision-maker'} at ${c.contactPhone}`:c.phone?`Call the clinic at ${c.phone}`:'No public contact route found';
 export default function ClinicDiscovery({api,preview,paused,founder,accounts,onChange,onOpenJob,onAccount,onDraft,onTargeting}){
