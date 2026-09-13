@@ -38,13 +38,23 @@ The **AI usage** workspace tracks run attempts, completed/blocked work, recorded
 
 Sources: [OpenClaw usage tracking](https://docs.openclaw.ai/concepts/usage-tracking), [OpenClaw status](https://docs.openclaw.ai/cli/status), and [OpenAI usage limits](https://learn.chatgpt.com/docs/pricing#where-can-i-see-my-current-usage-limits).
 
-## Development user previews
+## Development users and acting on their behalf
 
-On the local founder workspace, **People & AI → Add dev teammate** creates a display-only employee with a name, email, title and existing permission role. It does not create a password, invitation or Google login. Dev profiles are explicitly blocked from authentication.
+On the local founder workspace, **People & AI → Add dev teammate** creates a development employee with a name, email, title and existing permission role. It does not create a password, invitation or Google login. Dev profiles cannot authenticate directly.
 
-Use **View as user** in the navigation to inspect an employee's role-filtered workspace. The top bar identifies the selected employee and provides **Exit preview**. Preview is read-only, limited to the local founder, and scoped on the server to the selected user's records and permitted agents. Connections, support operations, downloads and external links are unavailable during preview. The real session remains the founder; switching resets page state, and refreshing returns to the founder view. Other tabs are unaffected.
+Use **Act as user** to work in the employee's role-filtered workspace. Business writes use that employee's identity and permissions; a separate audit event identifies the actual founder and effective employee. **Return to my workspace** exits. The real session does not change, switching clears page state, and refresh returns to the founder. This is limited to a local founder session. Credential linking, authentication, exports and access-management routes are not delegated; sending requires the employee's own connected mailbox, never the founder's credentials. The old read-only preview header remains supported for compatibility, but is no longer the UI switcher's behavior.
 
 Job titles do not grant additional permissions: a Lead Sales title with the sales role is not a company manager or owner.
+
+## Guided sales, targeting and pilots
+
+- Lou's overview offers named tasks: research, introduction drafting, replies, call preparation, saved-note follow-up, daily planning, and a plain-language custom request. Server-authored instructions select Nova and resolve authorized records. Nothing sends email or books meetings automatically.
+- **Find clinics** starts with an Atlas-proposed, founder-approved targeting list. Atlas receives a bounded, hashed snapshot of Meta Clinic's clinic feature/profile registry, not unrestricted repository or shell access. Proposed types include rationale, evidence, gaps and a pilot plan. Approval checks that source hashes are still current. This is not a full code audit or a readiness certification.
+- New types enter **Pilot partners**. Only a founder-recorded completed pilot, linked prospect account, outcome evidence and explicit sales unlock moves a type to **Sales-ready clinics**. Lou can suggest new types for Atlas; suggestions do not change permissions or unlock sales. Server checks apply at search submission and execution.
+- Discovery supports exact U.S. ZIP codes, `City, State`, or states, and up to 50 organizations per bounded search. A no-key [CMS NPI organization-directory lookup](https://npiregistry.cms.hhs.gov/api-page) supplies source records for Nova to review. The current source does not implement county/radius search, exhaustive coverage, or guaranteed specialty matching. It does not supply emails, and may miss cash-only clinics or med spas. No paid search fallback is enabled.
+- Findings remain unverified in a review queue with source links and missing-contact labels. Review/edit, approve into accounts, or dismiss each clinic. Approval is idempotent, preserves pilot/sales context, and does not send outreach. Invalid model output imports nothing and remains available in the job report.
+
+`node scripts/sales-review-fixture.js` opens an explicitly synthetic, loopback-only fixture using an in-memory database and the real sales routes. It has no provider worker, credentials or persistent company records. It is for manual workflow verification, not deployment.
 
 ## Google setup
 

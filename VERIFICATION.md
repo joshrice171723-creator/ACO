@@ -1,5 +1,18 @@
 # Local verification — September 12, 2026
 
+## Latest delivery — guided sales, act-as and readable reports
+
+This section supersedes the earlier read-only-preview and unverified-Atlas-inference statements below; earlier entries describe their original checks.
+
+- `npm run check`: all 132 tests passed and the production frontend build passed. Coverage includes effective-user ownership and mailbox isolation, targeting source validation, founder pilot unlocks and clinic approval deduplication.
+- The local founder can act as Lou for business actions without replacing the authenticated session. A real Chiropractic pilot suggestion was saved as Lou with founder attribution. Credential-management actions remain blocked while acting as another user.
+- Atlas completed a subscription-backed targeting review using the explicitly bounded Meta Clinic configuration source. The resulting six-type proposal remains pending founder approval; no pilot completion or sales unlock was fabricated. This was a configuration-source review, not a full workflow or clinical readiness audit.
+- The public CMS organization lookup returned nine Austin organizations with practice phones in a bounded read-only check. It is not an exhaustive clinic source and does not provide buyer email addresses. Those results were not persisted as sales accounts.
+- A synthetic browser workflow selected two clinic types and a ZIP, reviewed findings, approved one clinic into an account, and opened the guided introduction form with that account selected. No email or calendar action was executed.
+- The live completed Atlas report was inspected in the browser after replacing raw JSON with a summary, named clinic recommendations, evidence gaps, pilot requirements and collapsed source details. Existing stored output is rendered without another inference call. Structured research cannot be copied directly into an email draft by the result-panel shortcut.
+- Original response data is retained for inspection. Rendering does not turn agent output into an approved decision. Public employee authentication, live outreach/calendar execution and clinical acceptance remain outside this verification.
+- No Git remote is configured; commits are local only.
+
 This is a local operating foundation, not the completed autonomous company vision.
 
 ## Verified in this delivery

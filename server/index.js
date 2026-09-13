@@ -12,6 +12,9 @@ import {fail,text,email,owned,manager,owner,sendable,editEmail} from './policy.j
 import {googleClient} from './google.js';
 import {vaultFiles,readNote,saveNote} from './vault.js';
 import {createWorker} from './worker.js';
+import {createJob} from './jobs.js';
+import {salesRouter} from './sales.js';
+import {targetingRouter} from './targeting.js';
 import {libraryInfo,readLibrary} from './libraries.js';
 import {usageReport} from './usage.js';
 import {createQuotaReader} from './quota.js';
@@ -46,7 +49,7 @@ const support=createSupport({store,root,health:worker.health,control:createGatew
 const googleReady=()=>!!(process.env.GOOGLE_CLIENT_ID&&process.env.GOOGLE_CLIENT_SECRET&&process.env.OWNER_EMAIL);
 const sessionUser=req=>realSessionUser(store,req);
 app.use(previewMiddleware({store,local}));
-app.get('/api/session',(req,res)=>{res.json({user:req.user?viewUser(req.user):null,actualUser:req.actualUser?viewUser(req.actualUser):null,preview:req.preview,localSetup:local,googleReady:googleReady()});});
+app.get('/api/session',(req,res)=>{res.json({user:req.user?viewUser(req.user):null,actualUser:req.actualUser?viewUser(req.actualUser):null,preview:req.preview,actingAs:!!req.actingAs,localSetup:local,googleReady:googleReady()});});
 mountDevUsers(app,{store,local});
 app.post('/api/local-login',(req,res)=>{if(!local)fail(403,'Local setup is unavailable.');let u=store.list('users').find(x=>x.local);assertLoginUser(u);if(u&&u.role!=='owner')fail(403,'Local founder account is unavailable.');if(!u)u=store.add('users',{name:'Founder',email:'local@astra.invalid',role:'owner',local:true,disabled:false});req.session.regenerate(e=>{if(e)return res.status(500).json({error:'Could not start session.'});req.session.userId=u.id;res.json(viewUser(u));});});
 app.post('/api/logout',(req,res)=>req.session.destroy(()=>res.json({ok:true})));
@@ -61,6 +64,8 @@ app.get('/auth/google/callback',async(req,res)=>{const flow=req.session.oauth;de
  req.session.regenerate(e=>{if(e)return res.status(500).send('Session could not be started.');req.session.userId=u.id;res.redirect('/');});
 });
 app.use('/api',(req,res,next)=>{if(!req.actualUser)return res.status(401).json({error:'Sign in to Astra.'});res.set('Cache-Control','no-store');next();});
+app.use('/api/sales/targeting',targetingRouter({store}));
+app.use('/api/sales',salesRouter({store}));
 app.get('/api/overview',async(req,res)=>{const scoped=k=>store.list(k).filter(x=>canOwn(req.user,x));res.json({user:viewUser(req.user),accounts:scoped('accounts'),tasks:scoped('tasks'),emails:scoped('emails'),meetings:scoped('meetings'),jobs:scoped('jobs'),team:team.filter(a=>canUse(req.user,a)).map(a=>({...a,model:agentModel(store,a.id),modelOptions:modelOptionsFor(a.id),paused:store.setting(`paused:${a.id}`,false)})),modelOptions,paused:store.setting('paused',false),gateway:await worker.health()});});
 app.get('/api/agents/:id/profile',(req,res)=>res.json(agentProfile(store,req.user,req.params.id,root)));
 app.get('/api/agents/:id/files/:jobId',(req,res)=>{const file=agentFile(store,req.user,req.params.id,req.params.jobId,root);res.attachment(file.name).type('text/markdown').send(file.content);});
@@ -83,17 +88,10 @@ for(const kind of Object.keys(fields)){
  app.patch(`/api/${kind}/:id`,(req,res)=>{const r=owned(req.user,store.get(kind,req.params.id));if(req.body.version!==r.version)fail(409,'This record changed. Refresh before saving.');const data=clean(kind,req.body);if(data.accountId)owned(req.user,store.get('accounts',data.accountId));if(kind==='meetings'&&r.calendarId&&['startsAt','attendee','title'].some(f=>data[f]!==undefined&&data[f]!==r[f]))fail(409,'Edit the published event in Google Calendar; then reconcile the meeting here.');if(req.body.ownerId){manager(req.user);const u=store.get('users',req.body.ownerId);if(!u||u.disabled)fail(400,'Select an active employee.');data.ownerId=u.id;}res.json(store.put(kind,{...r,...data}));store.log(req.user.id,`Updated ${kind.slice(0,-1)}`,r.id);});
 }
 app.post('/api/jobs',(req,res)=>{
- const agent=team.find(a=>a.id===req.body.agentId);if(!agent||!canUse(req.user,agent))fail(403,'Agent unavailable for your role.');
- if(store.setting('paused',false))fail(409,'AI work is paused.');
- if(store.list('jobs').filter(j=>j.ownerId===req.user.id&&['queued','running'].includes(j.status)).length>=5)fail(429,'Finish or cancel queued work before adding more.');
- if(req.body.accountId)owned(req.user,store.get('accounts',req.body.accountId));
- const libraryId=req.body.libraryId||null;if(libraryId)readLibrary(req.user,libraryId);
- const prompt=text(req.body.prompt,16000);if(!prompt)fail(400,'Describe the work.');
- const r=store.add('jobs',{ownerId:req.user.id,agentId:agent.id,title:text(req.body.title||prompt.slice(0,100),160),prompt,workType:req.body.workType==='plan'?'plan':'assignment',accountId:req.body.accountId||null,libraryId,status:'queued',output:'',error:null});
- store.log(req.user.id,`Assigned work to ${agent.name}`,r.id);res.status(202).json(r);
+ res.status(202).json(createJob(store,req.user,req.body));
 });
-app.post('/api/jobs/:id/retry',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(!['blocked','interrupted'].includes(j.status))fail(409,'Only blocked or interrupted jobs can be retried.');if(store.setting('paused',false))fail(409,'Resume AI work first.');if(store.setting('paused:'+j.agentId,false))fail(409,'Enable new runs for this agent before retrying');res.json(store.put('jobs',{...j,status:'queued',error:null}));});
-app.post('/api/jobs/:id/cancel',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(!['queued','running','blocked'].includes(j.status))fail(409,'Job already finished.');res.json(store.put('jobs',{...j,status:'cancelled'}));});
+app.post('/api/jobs/:id/retry',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(!['blocked','interrupted'].includes(j.status))fail(409,'Only blocked or interrupted jobs can be retried.');if(store.setting('paused',false))fail(409,'Resume AI work first.');if(store.setting('paused:'+j.agentId,false))fail(409,'Enable new runs for this agent before retrying');const result=store.put('jobs',{...j,status:'queued',error:null});store.log(req.user.id,'Retried AI work',j.id);res.json(result);});
+app.post('/api/jobs/:id/cancel',(req,res)=>{const j=owned(req.user,store.get('jobs',req.params.id));if(!['queued','running','blocked'].includes(j.status))fail(409,'Job already finished.');const result=store.put('jobs',{...j,status:'cancelled'});store.log(req.user.id,'Cancelled AI work',j.id);res.json(result);});
 app.post('/api/agents/pause',(req,res)=>{owner(req.user);if(req.body.paused)worker.pause();else worker.resume();store.log(req.user.id,req.body.paused?'Paused AI workforce':'Resumed AI workforce','team');res.json({paused:store.setting('paused',false)});});
 app.post('/api/agents/:id/pause',(req,res)=>{manager(req.user);if(!team.some(x=>x.id===req.params.id))fail(404,'Agent not found.');store.set(`paused:${req.params.id}`,!!req.body.paused);store.log(req.user.id,req.body.paused?'Paused new agent runs':'Enabled new agent runs',req.params.id);res.json({ok:true});});
 function draftInput(body){const d={to:email(body.to),subject:text(body.subject,200),body:text(body.body,24000)};if(!d.subject||!d.body)fail(400,'Subject and body are required.');if(/[\r\n]/.test(d.subject))fail(400,'Subject must be a single line.');return d;}
