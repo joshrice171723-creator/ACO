@@ -23,6 +23,12 @@ test('HTTP authorization and workflow boundaries',async t=>{
    const founder=store.list('users').find(x=>x.local);
    try{store.put('users',{...founder,role:'sales'});const response=await request('/api/support/atlas/repair','POST');assert.equal(response.status,403);assert.match((await response.json()).error,/owner|founder/i);}finally{store.put('users',founder);}
   });
+  await t.test('autonomous authorization rejects anonymous, cross-origin and isolated-runtime writes',async()=>{
+   assert.equal((await request('/api/support/autonomous','POST',{enabled:true},{Cookie:''})).status,401);
+   assert.equal((await request('/api/support/autonomous','POST',{enabled:true},{Origin:'https://untrusted.invalid'})).status,403);
+   assert.equal((await request('/api/support/autonomous','POST',{enabled:true})).status,403);
+   assert.equal(store.setting('support:autonomous',false),false);
+  });
   let account,draft;
   await t.test('individual agent pause blocks retries after company resume and is reported on incidents',async()=>{
    const founder=store.list('users').find(x=>x.local);

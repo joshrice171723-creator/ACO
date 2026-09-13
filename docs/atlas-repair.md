@@ -1,5 +1,15 @@
 # Patch's Atlas setup repair
 
+## Autonomous team maintenance
+
+The local founder can authorize autonomous monitoring and repairs in Patch's console. This persisted authorization applies to all nine teammates plus Atlas's employee-advisory lane. The server checks every 30 seconds, including when the browser is closed and no assignments are waiting. The computer must be awake and the server running. This does not install an operating-system service or wake a sleeping computer.
+
+Patch can restore missing approved AGENTS.md instructions and undo the exact recognized duplicate-tools migration. Each agent's configured workspace, skills and tool restrictions must pass inspection. Repair uses the same instructions as initial provisioning, preserves backups, verifies the result and records a sanitized event. Unfamiliar instructions or configuration are reported for review. Per-agent repair attempts have a persisted one-hour cooldown. Shared engine recovery retains its two-attempt hourly limit and process ownership checks.
+
+Company pause, Patch pause, individual agent pause, active work, account limits and model restrictions still apply. Monitoring continues to record issues during pauses, but repairs stop. Disabling autonomous mode stops future automatic repairs. Existing separately enabled gateway recovery remains a separate setting. Failed assignments, messages, purchases and approvals are not replayed. Review findings and repair results are kept in the console; no external notification channel is configured.
+
+The deterministic watchdog performs these repairs without an AI call. Patch's AI analysis receives its operational evidence but does not have unrestricted shell, credential or permission-editing access. New repair types need implemented and tested procedures. This is authority to repair supported failures across the whole team, not a claim that every possible failure can be fixed automatically.
+
 OpenClaw can migrate TOOLS.md into AGENTS.md. Astra previously required eight identical bootstrap files, so the migration blocked employee advisory requests before inference.
 
 New advisory workspaces omit TOOLS.md. The seven remaining files must match the approved instructions. An existing unchanged TOOLS.md is still validated for backwards compatibility. Patch recognizes only the exact migrated duplicate of the approved instructions with TOOLS.md absent. Unknown text, changed tools, skills or workspace paths fail closed.
