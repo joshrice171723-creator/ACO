@@ -54,3 +54,21 @@ test('a distinct recognized failure can be repaired during another failure coold
  const a=team.find(a=>a.id==='sales'),approved=agentInstructions(a);writeFileSync(join(root,'.runtime/workspaces/sales/AGENTS.md'),approved+'\n## Tools\n\n### Local notes (migrated from TOOLS.md)\n\n'+approved);
  service.run();assert.equal(attempts,2);assert.equal(inspectTeam(root).find(a=>a.agentId==='sales').status,'healthy');
 });
+test('a verified Atlas bootstrap repair retries only its matching isolated advisory once',t=>{
+ const {root,store}=fixture(t);
+ const job=store.add('jobs',{ownerId:'synthetic-owner',agentId:'ceo',title:'Synthetic Atlas advisory',prompt:'Synthetic only',status:'blocked',error:'Atlas advisory bootstrap changed. Review isolation before retrying.',finishedAt:'2026-01-01T00:00:00.000Z'});
+ const service=createMaintenance({root,store,checkPolicy:()=>{},retryEligible:candidate=>candidate.id===job.id});
+ service.run();assert.equal(store.get('jobs',job.id).status,'queued');assert.equal(store.get('jobs',job.id).automaticRetry.cause,'verified_atlas_bootstrap_repair');
+ const events=store.setting('support:maintenanceHistory').filter(event=>event.status==='retried');assert.equal(events.length,1);
+ store.put('jobs',{...store.get('jobs',job.id),status:'blocked',error:'Atlas advisory bootstrap changed. Review isolation before retrying.'});
+ service.run();assert.equal(store.get('jobs',job.id).status,'blocked');assert.equal(store.setting('support:maintenanceHistory').filter(event=>event.status==='retried').length,1);
+});
+test('automatic repair does not replay a different failure or non-advisory work',t=>{
+ const {root,store}=fixture(t);
+ const jobs=[
+  store.add('jobs',{agentId:'ceo',status:'blocked',error:'Gateway offline'}),
+  store.add('jobs',{agentId:'sales',status:'blocked',error:'Atlas advisory bootstrap changed. Review isolation before retrying.'})
+ ];
+ createMaintenance({root,store,checkPolicy:()=>{},retryEligible:candidate=>candidate.agentId==='ceo'}).run();
+ for(const job of jobs)assert.equal(store.get('jobs',job.id).status,'blocked');
+});
