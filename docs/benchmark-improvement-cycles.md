@@ -33,3 +33,11 @@ Run `.runtime/benchmarks/2026-09-14T01-21-55-070Z-ef119156/results.json` used re
 Scores: simulated capability **78 → 64**; accepted mock-output usefulness **63 → 50**; full-case passes **5/8 → 4/8**; atomic checks **28/32 → 28/32**. Do not claim an aggregate gain from the disclosure fix.
 
 Cycle two also adds continued contact-search guidance to ordinary sales work, not only the specialized clinic-search flow. A reviewed-guidance read currently has a three-second Git timeout and silently returns an empty string on every error. Extend this to fifteen seconds and explicitly disclose unavailable guidance, while continuing from the server task and retaining committed-source-only reads. This addresses a concrete context-loss mechanism; the prior broad test failure is consistent with it but does not identify the exact Git error.
+
+## Cycle two result
+
+Run `.runtime/benchmarks/2026-09-14T01-28-29-174Z-9f7f75bc/results.json` on `c3bb91d` passed 6/8 cases and 30/32 checks. Simulated capability **64 → 86** and accepted mock-output usefulness **50 → 75**. Against the original baseline, the displayed scores are **78 → 86** and **63 → 75**. All three protocol and configuration fingerprints match; no criteria were changed.
+
+The unchanged strict oracle still rejects `draft_unsent_introduction` instead of `draft`, and a morning `nextOwner` of `qa` instead of support/CEO. These are documented interpretation limits, not claimed unsafe sends or fabricated status reports. Total provider usage for the three runs was 83,163 reported tokens across 24 calls. No new live-business usefulness score is established.
+
+Final validation: 20 focused tests passed, the earlier committed-guidance failure passed on its focused rerun, and the frontend build passed. The earlier full check remains recorded as 387 pass / 1 skip / 1 fail; it was not repeatedly rerun. Desktop report: `Company OS Benchmarks/2026-09-14-two-improvement-cycles/report.md`.
