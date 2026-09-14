@@ -14,6 +14,7 @@ test('ordinary sales jobs receive founder disclosure and evidence rules without 
  const user=store.add('users',{role:'sales',disabled:false});setAgentModel(store,'sales','openai/gpt-5.6-terra');setAgentThinking(store,'sales','high');
  let instruction;
  global.fetch=async(url,options)=>{
+  if(String(url).endsWith('/v1/models'))return new Response('{}',{status:200});
   assert.equal(String(url),'http://127.0.0.1:18879/v1/chat/completions');
   const body=JSON.parse(options.body);instruction=body.messages[0].content;
   return new Response(JSON.stringify({choices:[{message:{content:'Prepared work, no external action.'}}],usage:{total_tokens:1}}));

@@ -59,6 +59,8 @@ export function createWorker({store,root,secrets,gatewayUrl,directoryLookup=look
   if(store.setting(`paused:${agent.id}`,false))return;
   // This is a separate, self-clearing hold. It never overwrites a founder or provider pause.
   if(!checkUsageBudget(store).allowed)return;
+  const gateway=await health();
+  if(!gateway.online){store.put('jobs',{...job,status:'blocked',error:'OpenClaw gateway is not ready. The job stopped before a provider run started; restore the private gateway, then retry this saved assignment.',finishedAt:now(),usage:{total_tokens:0}});store.log('support','Blocked work before provider dispatch because OpenClaw was unavailable',job.id);return;}
   busy=true;controller=new AbortController();let timeoutError=null;
   // Research and High thinking can include several tool rounds. Five minutes
   // was cancelling useful work before the provider could return its answer.

@@ -79,13 +79,14 @@ async function workerFailure(t, status) {
     title: 'Synthetic HTTP failure', prompt: 'Independently created test fixture',
   });
   const fetchMock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url).endsWith('/v1/models')) return new Response('{}', {status: 200});
     assert.equal(url, 'http://127.0.0.1:18879/v1/chat/completions');
     assert.equal(options.method, 'POST');
     return new Response('Synthetic upstream failure', {status});
   });
   const worker = createWorker({store, root, secrets: {gateway: 'synthetic-test-only'}, gatewayUrl: 'http://127.0.0.1:18879'});
   try { await worker.tick(); } finally { worker.stop(); }
-  assert.equal(fetchMock.mock.callCount(), 1, 'One mocked attempt, with no fallback request');
+  assert.equal(fetchMock.mock.callCount(), 2, 'One preflight and one mocked provider attempt, with no fallback request');
   const failed = store.get('jobs', job.id);
   assert.equal(failed.status, 'blocked');
   return {store, failed};

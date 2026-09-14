@@ -18,6 +18,7 @@ test('the full employee workflow produces tested code and an Atlas-approved comm
  assert.equal((await finish({summary:'Bounded and useful',approved:true})).status,'build');
  const approvedRecord=store.get('improvements',idea.id),approvedJob=store.get('jobs',approvedRecord.jobId),context=await improvementContext(store,root,approvedJob);
  assert.equal(context.data.execution.stage,'build');assert.equal(context.data.execution.planApproved,true);assert.equal(context.data.execution.isolatedCheckoutPrepared,true);assert.deepEqual(context.data.execution.approvedFiles,['src/example.js']);assert.match(context.instruction,/proposal wording.*does not require another approval/);
+ assert.equal(context.data.execution.deliveryPhase,'build');assert.equal(context.data.execution.writersFrozen,false);
  const jobCount=store.list('jobs').length;
  await assert.rejects(finish({summary:'Missing fixture source',blocked:true,blocker:'Supply the missing synthetic fixture before retrying.',files:[]}),/Supply the missing synthetic fixture/);
  await assert.rejects(finish({summary:'The synthetic prerequisite is missing.',files:[]}),/Forge returned no changed files: The synthetic prerequisite is missing/);
@@ -27,14 +28,25 @@ test('the full employee workflow produces tested code and an Atlas-approved comm
  store.put('improvements',{...store.get('improvements',idea.id),diffHash:null});
  assert.equal(store.get('improvements',idea.id).status,'build');assert.equal(store.list('jobs').length,jobCount);assert.match(readFileSync(join(approvedRecord.workspace,'src/example.js'),'utf8'),/old/);
  const built=await finish({summary:'Changed label',edits:[{path:'src/example.js',oldText:'export const label="old";',newText:'export const label="Call next";'}]});assert.equal(built.status,'test');assert.equal(built.checks.passed,true,built.checks.summary);
- assert.equal(built.baselineChecks.passed,true,built.baselineChecks.summary);assert.equal(built.benchmark.direction,'unchanged');assert.equal(built.benchmark.usefulness,'unmeasured');
+ assert.equal(built.baselineChecks.passed,null,built.baselineChecks.summary);assert.equal(built.baselineChecks.baselineValid,true);assert.equal(built.benchmark.direction,'unavailable');assert.equal(built.benchmark.usefulness,'unmeasured');
  // A stopped local check must preserve the code and retry without a model repair.
  store.put('jobs',{...store.get('jobs',built.jobId),status:'cancelled'});
  const stopped=store.put('improvements',{...built,status:'needs_attention',recovery:{kind:'check_infrastructure',phase:'after'}}),runsBefore=store.list('aiRuns').length;
- const retried=await retryImprovementChecks(store,root,stopped);assert.equal(retried.status,'test');assert.equal(retried.diffHash,built.diffHash);assert.equal(retried.attempts,built.attempts);assert.equal(store.list('aiRuns').length,runsBefore);assert.equal(retried.benchmark.direction,'unchanged');
+ const retried=await retryImprovementChecks(store,root,stopped);assert.equal(retried.status,'test');assert.equal(retried.diffHash,built.diffHash);assert.equal(retried.attempts,built.attempts);assert.equal(store.list('aiRuns').length,runsBefore);assert.equal(retried.benchmark.direction,'unavailable');
  store.put('jobs',{...store.get('jobs',retried.jobId),evidenceManifest:{evidenceHash:'synthetic-qa-evidence',diffHash:retried.diffHash}});
  assert.equal((await finish({summary:'Checked the diff and passing command',approved:true})).status,'accept');
  const accepted=await finish({summary:'Acceptance met',approved:true});assert.equal(accepted.status,'ready');assert.match(accepted.commit,/^[a-f0-9]{40}$/);assert.match(readFileSync(join(root,'src/example.js'),'utf8'),/old/);assert.deepEqual(accepted.history.map(h=>h.stage),['discover','review','build','test','accept']);
+});
+
+test('an unchanged frozen candidate reuses its passing fixed checks',async t=>{
+ const {root,store,sales,founder}=fixture(t);repo(root);
+ const idea=createImprovement(store,sales,{title:'Reuse checked candidate',description:'Keep the already checked synthetic change.'});
+ let record={...idea,...await prepareEngineering(root,idea.id),status:'build',plan:{files:['src/example.js'],acceptance:['The label is checked.']}};
+ const change=await applyEngineering(root,record,[{path:'src/example.js',content:'export const label="checked";\n'}]);
+ const checkedAt='2026-09-13T00:00:00.000Z',job=store.add('jobs',{ownerId:founder.id,agentId:'builder',status:'running',improvementId:idea.id,improvementStage:'build'});
+ record=store.put('improvements',{...record,...change,jobId:job.id,checks:{passed:true,diffHash:change.diffHash,checkedAt,summary:'Passing fixed checks for this exact diff.'}});
+ await finishImprovement(store,root,job,JSON.stringify({summary:'The checked candidate is unchanged.'}));
+ const saved=store.get('improvements',idea.id);assert.equal(saved.status,'test');assert.equal(saved.checks.checkedAt,checkedAt);assert.equal(saved.checks.diffHash,change.diffHash);
 });
 
 function fixture(t){const root=mkdtempSync(join(tmpdir(),'astra-improvement-')),store=openStore(join(root,'state.sqlite'));const founder=store.add('users',{name:'Synthetic Founder',role:'owner'}),sales=store.add('users',{name:'Synthetic Sales',role:'sales'});store.set('improvements:mandate',{enabled:true,ownerId:founder.id,maxDaily:3,intervalHours:4});t.after(()=>store.db.close());return {root,store,founder,sales};}

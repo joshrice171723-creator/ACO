@@ -142,7 +142,7 @@ export async function applyEngineering(root,record,files,signal){
 }
 export async function verifyEngineering(root,record,signal,{baseline=false}={}){
  const workspace=checkWorkspace(root,record);
- const startedAt=Date.now(),checkedAt=new Date(startedAt).toISOString(),identity=await fixedCheckIdentity(workspace,record.projectId||'astra',signal),measured=result=>({...result,revision:identity.revision,suite:identity.suite,checkedAt,durationMs:Date.now()-startedAt});
+ const startedAt=Date.now(),checkedAt=new Date(startedAt).toISOString(),identity=await fixedCheckIdentity(workspace,record.projectId||'astra',signal),measured=result=>({...result,phase:baseline?'baseline_snapshot':'final',diffHash:baseline?null:record.diffHash||null,revision:identity.revision,suite:identity.suite,checkedAt,durationMs:Date.now()-startedAt});
  // Only the fixed repository check is executed. Agent text never supplies commands.
  if(record.diffHash&&!baseline&&hash(await command(workspace,'git',['diff','HEAD','--no-ext-diff'],signal))!==record.diffHash)throw Error('Code changed since it was recorded. Review it before running checks.');
  if(record.projectId==='meta-clinic'){
@@ -160,7 +160,7 @@ export async function verifyEngineering(root,record,signal,{baseline=false}={}){
     for(const args of [['test'],['run','format:check'],['run','build'],['audit','--audit-level=high']])await command(resolve(workspace,'apps/web'),process.execPath,[npmCli,...args],signal,{timeout:600000});
     return measured({passed:true,summary:'Meta Clinic frontend tests, formatting, build and dependency audit passed.'});
    }
-   const report=JSON.parse(await command(workspace,'python',['-B','bin/agent-check','--staged','--level','component','--run','--json'],signal,{timeout:600000}));
+   const report=JSON.parse(await command(workspace,'python',['-B','bin/agent-check','--phase','final','--staged','--level','component','--run','--json'],signal,{timeout:600000}));
    if(!report.outcomes?.length||report.outcomes.some(c=>c.status!=='passed'))return measured({passed:false,summary:'Meta Clinic checks did not all pass.',report});
    return measured({passed:true,summary:'Meta Clinic checks for the changed files passed.',report});
   }catch(error){return measured(checkFailure(error,'Meta Clinic checks could not pass in this isolated checkout.',{timeoutMs:600000}));}
@@ -170,7 +170,7 @@ export async function verifyEngineering(root,record,signal,{baseline=false}={}){
  try{await command(workspace,process.execPath,[npmCli,'run','check'],signal,{timeout:600000});return measured({passed:true,summary:'Repository tests and production build passed.'});}
  catch(error){return measured(checkFailure(error,'Repository tests and production build did not pass.',{timeoutMs:600000}));}
 }
-export async function verifyEngineeringBaseline(root,record,signal){const workspace=checkWorkspace(root,record),startedAt=Date.now(),checkedAt=new Date(startedAt).toISOString();let identity={revision:null,suite:null};try{identity=await fixedCheckIdentity(workspace,record.projectId||'astra',signal);const dirty=await command(workspace,'git',['status','--porcelain'],signal);if(dirty)return {passed:false,baseline:true,baselineValid:false,infrastructureFailure:true,summary:'Baseline requires a clean isolated checkout before any build edits.',...identity,checkedAt,durationMs:Date.now()-startedAt};const result=await verifyEngineering(root,record,signal,{baseline:true});return {...result,baseline:true};}catch(error){return {...checkFailure(error,'Baseline checks could not complete.'),baseline:true,baselineValid:false,...identity,checkedAt,durationMs:Date.now()-startedAt};}}
+export async function verifyEngineeringBaseline(root,record,signal){const workspace=checkWorkspace(root,record),startedAt=Date.now(),checkedAt=new Date(startedAt).toISOString();let identity={revision:null,suite:null};try{identity=await fixedCheckIdentity(workspace,record.projectId||'astra',signal);const dirty=await command(workspace,'git',['status','--porcelain'],signal);if(dirty)return {passed:null,baseline:true,baselineValid:false,infrastructureFailure:true,phase:'baseline_snapshot',summary:'Baseline requires a clean isolated checkout before any build edits.',...identity,checkedAt,durationMs:Date.now()-startedAt};return {passed:null,baseline:true,baselineValid:true,infrastructureFailure:false,phase:'baseline_snapshot',summary:'Clean baseline recorded without executing repository checks. The full fixed-check pass is reserved for the frozen code candidate.',...identity,checkedAt,durationMs:Date.now()-startedAt};}catch(error){return {...checkFailure(error,'Baseline snapshot could not complete.'),passed:null,baseline:true,baselineValid:false,phase:'baseline_snapshot',...identity,checkedAt,durationMs:Date.now()-startedAt};}}
 export async function sealEngineering(root,record,signal){
  const workspace=checkWorkspace(root,record);
  const diff=await command(workspace,'git',['diff','HEAD','--no-ext-diff'],signal);

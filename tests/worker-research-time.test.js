@@ -13,7 +13,7 @@ test('a High-thinking research run can finish after five minutes and still suppo
  mkdirSync(join(root,'.runtime/openclaw'),{recursive:true});mkdirSync(join(root,'Company Vault'));
  writeFileSync(join(root,'.runtime/openclaw/openclaw.json'),JSON.stringify({agents:{defaults:{modelPolicy:{allow:allowedModels},model:{primary:allowedModels[0],fallbacks:[]}}}}));
  const owner=store.add('users',{role:'owner'}),original=global.fetch;let finishRequest,requestSignal,running;
- global.fetch=async(_url,options)=>{requestSignal=options.signal;return new Promise((resolve,reject)=>{finishRequest=()=>resolve(new Response(JSON.stringify({choices:[{message:{content:'Synthetic published-source result'}}],usage:{total_tokens:12}})));options.signal.addEventListener('abort',()=>reject(new DOMException('Stopped','AbortError')),{once:true});});};
+ global.fetch=async(url,options)=>{if(String(url).endsWith('/v1/models'))return new Response('{}',{status:200});requestSignal=options.signal;return new Promise((resolve,reject)=>{finishRequest=()=>resolve(new Response(JSON.stringify({choices:[{message:{content:'Synthetic published-source result'}}],usage:{total_tokens:12}})));options.signal.addEventListener('abort',()=>reject(new DOMException('Stopped','AbortError')),{once:true});});};
  t.mock.timers.enable({apis:['setTimeout']});
  const worker=createWorker({store,root,secrets:{gateway:'synthetic'},gatewayUrl:'http://127.0.0.1:18879'});
  try{

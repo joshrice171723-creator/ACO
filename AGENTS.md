@@ -12,6 +12,20 @@ Keep OpenClaw private. Enforce employee authorization, record ownership, approva
 
 Use apply_patch for edits. Run npm run check and review the diff. Test auth boundaries, duplicate sends, approval invalidation, and job recovery proportionately. Document missing live integrations honestly. Preserve unrelated work. Never publish secrets or real business activity in fixtures.
 
+## Efficient delivery enforcement
+
+Use one bounded delivery sequence for Company OS and authorized Meta Clinic engineering work: plan, build, freeze, verify, repair, stop.
+
+- Define the complete requested outcome, exact file boundary and acceptance checks before starting a writer. Reuse the same source map and handoff evidence unless the source or scope changes.
+- Keep each writer in one isolated checkout. Parallelize independent research, source collection and test preparation, but never overlap writers in one checkout or share mutable browser/database state.
+- During implementation, run only a focused check tied to a concrete failure or completed slice. Do not run the full repository check while writers are active.
+- Freeze only after every requested slice is integrated and all writers have stopped. Run one consolidated `npm run check` against that exact candidate. For Meta Clinic, use its phase-aware `bin/agent-check` contract and a separate synthetic database.
+- Batch final findings into one repair handoff containing the exact diff, failed check and current source. After repair, rerun only failed or invalidated checks; repeat the full set only when a shared contract or mandatory final gate changed.
+- Do not repeat unchanged passing checks, restart discovery after handoff, or create another reviewer loop without a new diff, failure or acceptance gap. Stop when the required evidence passes or a concrete blocker is recorded.
+- Probe OpenClaw before dispatch. If the gateway is unavailable, block the queued job immediately without starting a provider run or consuming its work window. Never launch a blind duplicate retry.
+
+Repository code enforces the Astra improvement stages and fixed checks. These instructions govern Codex work in this checkout; agent text cannot weaken server-owned phases, authorization or check selection.
+
 <!-- graft:start -->
 ## Graft — repo context graph
 

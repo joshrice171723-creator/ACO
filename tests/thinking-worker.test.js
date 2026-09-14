@@ -12,7 +12,7 @@ test('worker sends and records each new run’s thinking choice without changing
  mkdirSync(join(root,'.runtime/openclaw'),{recursive:true});mkdirSync(join(root,'Company Vault'));
  writeFileSync(join(root,'.runtime/openclaw/openclaw.json'),JSON.stringify({agents:{defaults:{modelPolicy:{allow:allowedModels},model:{primary:allowedModels[0],fallbacks:[]}}}}));
  const founder=store.add('users',{role:'owner'}),original=global.fetch,requests=[];
- global.fetch=async(_url,options)=>{requests.push(JSON.parse(options.body));setAgentThinking(store,'sales','low');return new Response(JSON.stringify({choices:[{message:{content:'Synthetic reply only'}}],usage:{total_tokens:1}}));};
+ global.fetch=async(url,options)=>{if(String(url).endsWith('/v1/models'))return new Response('{}',{status:200});requests.push(JSON.parse(options.body));setAgentThinking(store,'sales','low');return new Response(JSON.stringify({choices:[{message:{content:'Synthetic reply only'}}],usage:{total_tokens:1}}));};
  const worker=createWorker({store,root,secrets:{gateway:'synthetic'},gatewayUrl:'http://127.0.0.1:18879'});
  try{
   for(const level of ['high','xhigh','default']){

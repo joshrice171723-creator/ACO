@@ -24,8 +24,9 @@ test('manifest records exact revision/hash coverage and attempt lineage without 
 
 test('current review contract preserves failing checks and semantic responsibility without inventing tool execution',()=>{
  const good=manifest(),bad=manifest({data:{diff:'- false\n+ true',checks:{passed:false,summary:'incorrect behavior'}}});
- assert.equal(reviewContract({},good).currentChecks.passed,true);assert.equal(reviewContract({},bad).currentChecks.passed,false);
- const instruction=reviewContract({},good).instructions;
+ const contract=reviewContract({},good);assert.equal(contract.version,3);assert.deepEqual(contract.deliveryPolicy.sequence,['plan','build','freeze','verify','repair','stop']);
+ assert.match(contract.deliveryPolicy.finalChecks,/one consolidated/);assert.equal(contract.currentChecks.passed,true);assert.equal(reviewContract({},bad).currentChecks.passed,false);
+ const instruction=contract.instructions;
  assert.match(instruction,/current checks supersede/);assert.match(instruction,/passing check does not establish missing behavior/);assert.match(instruction,/Never claim you executed checks/);assert.match(instruction,/system owns acquiring/);
 });
 

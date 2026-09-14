@@ -24,7 +24,7 @@ test('worker carries an agent request through a real review job without treating
  const f=fixture(t),root=mkdtempSync(join(tmpdir(),'astra-access-worker-'));mkdirSync(join(root,'.runtime/openclaw'),{recursive:true});mkdirSync(join(root,'Company Vault'),{recursive:true});
  writeFileSync(join(root,'.runtime/openclaw/openclaw.json'),JSON.stringify({agents:{defaults:{modelPolicy:{allow:['openai/gpt-5.6-terra','openai/gpt-5.6-luna']},model:{primary:'openai/gpt-5.6-terra',fallbacks:[]}}}}));
  f.store.put('jobs',{...f.source,status:'queued'});const original=global.fetch;let calls=0;
- global.fetch=async(url,options)=>{const body=JSON.parse(options.body);calls++;
+ global.fetch=async(url,options)=>{if(String(url).endsWith('/v1/models'))return new Response('{}',{status:200});const body=JSON.parse(options.body);calls++;
   if(calls===1)assert.match(body.messages[0].content,/projectAccessRequest/);
   else{assert.equal(body.model,'openclaw/ceo');assert.equal(body.tool_choice,'none');assert.match(body.messages[0].content,/authorized by the founder/);}
   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(calls===1?{projectAccessRequest:{projectId:'meta-clinic',reason:'Synthetic source check'}}:{approved:true,reason:'This task needs implementation evidence.'})}}],usage:{prompt_tokens:12,completion_tokens:8,total_tokens:20}}));

@@ -142,7 +142,7 @@ export async function improvementContext(store,root,job){
  if(job.improvementStage==='accept')data.independentReview=independentReviewEvidence(store,record);
  if(record.programId){const dependencies=programDependencyContext(store,record);data.dependencies=dependencies.items;data.dependencyCoverage=dependencies.coverage;}
  const amendment=(job.improvementStage==='amend'||job.improvementStage==='build'&&record.scopeAmendment?.status==='approved')?record.scopeAmendment:null;
- data.execution={stage:job.improvementStage,founderMandateValidated:true,planApproved:['build','test','accept'].includes(job.improvementStage),isolatedCheckoutPrepared:Boolean(record.workspace),approvedFiles:['build','test','accept'].includes(job.improvementStage)?record.plan?.files||[]:[],scope:'Only the selected project and approved files. Build output still requires server checks and independent review before acceptance.'};
+  data.execution={stage:job.improvementStage,founderMandateValidated:true,planApproved:['build','test','accept'].includes(job.improvementStage),isolatedCheckoutPrepared:Boolean(record.workspace),approvedFiles:['build','test','accept'].includes(job.improvementStage)?record.plan?.files||[]:[],deliveryPhase:({discover:'plan',review:'plan',build:'build',amend:'plan',test:'verify',accept:'stop'})[job.improvementStage],writersFrozen:['test','accept'].includes(job.improvementStage),scope:'Only the selected project and approved files. Build output still requires server checks and independent review before acceptance.'};
  if(amendment)data.scopeAmendment={status:amendment.status,current:{files:amendment.previousFiles||record.plan?.files||[],acceptance:amendment.previousAcceptance||record.plan?.acceptance||[]},proposed:{plan:amendment.plan,files:amendment.files,acceptance:amendment.acceptance},requestedBy:{agentId:amendment.requestedByAgentId,jobId:amendment.requestedByJobId,at:amendment.requestedAt},review:amendment.reviewedByAgentId?{agentId:amendment.reviewedByAgentId,jobId:amendment.reviewedByJobId,at:amendment.reviewedAt,summary:amendment.summary}:null};
  if(['discover','review','build','amend'].includes(job.improvementStage)||record.recovery?.requiredSourceFiles?.length){
   let requestedSource=requiredSourcePaths(job.improvementStage==='amend'?[...(record.plan?.files||[]),...(amendment?.files||[])]:job.improvementStage==='review'?record.plan?.files||[]:[],record.recovery?.requiredSourceFiles||[]);
@@ -203,7 +203,10 @@ export async function finishImprovement(store,root,job,output,signal){
     return queue(store,{...record,scopeAmendment:{...amendment,previousFiles:[...record.plan.files],previousAcceptance:[...record.plan.acceptance],requestedByAgentId:job.agentId,requestedByJobId:job.id,requestedAt:now(),status:'pending'},error:null},'amend');
    }
    if(result.blocked===true){const reason=typeof result.blocker==='string'?result.blocker.trim().slice(0,2000):'';if(!reason)throw Error('Forge reported a blocker without a recovery reason. Return the missing prerequisite and next step.');throw Error('Forge could not build: '+reason);}
-   if(record.diffHash){const checks=await verifyEngineering(root,record,signal);current();return checked(checks);}
+    if(record.diffHash){
+     if(record.checks?.passed&&record.checks.diffHash===record.diffHash){store.log(record.ownerId,'Reused passing fixed checks for the unchanged code candidate',record.id);return queue(store,record,'test');}
+     const checks=await verifyEngineering(root,record,signal);current();return checked(checks);
+    }
    if(Array.isArray(result.files)&&result.files.length===0)throw Error('Forge returned no changed files: '+(result.summary.trim().slice(0,2000)||'Return complete files or a specific blocker and recovery step.'));
    const changes=result.edits??result.files;
    if(result.edits!==undefined&&result.files!==undefined)throw Error('Choose exact edits or complete files, not both.');
