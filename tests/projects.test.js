@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs';
-import {join} from 'node:path';
+import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {projectRoot,assignmentProject} from '../server/projects.js';
-import {sourceSnapshot,engineeringContext,prepareEngineering,applyEngineering,verifyEngineering,editable} from '../server/engineering.js';
+import {sourceSnapshot,engineeringContext,prepareEngineering,applyEngineering,verifyEngineering,verifyMetaClinicBackend,editable} from '../server/engineering.js';
 import {openStore} from '../server/store.js';
 import {createJob} from '../server/jobs.js';
 import {continueJob} from '../server/conversations.js';
@@ -100,10 +100,32 @@ test('Meta Clinic approval selects its own isolated checkout; cross-project plan
  assert.match(readFileSync(join(meta,'apps/web/src/example.ts'),'utf8'),/old/);assert.match(readFileSync(join(record.workspace,'apps/web/src/example.ts'),'utf8'),/clear/);
  await assert.rejects(applyEngineering(root,record,[{path:'apps/web/src/example.ts',content:'wrong root'}]),/unavailable/);
 });
-test('backend checks stop before accessing any clinic database',async t=>{
+test('backend changes use the isolated Meta Clinic verifier',async t=>{
  const {meta}=fixture(t),id=randomUUID(),record={id,projectId:'meta-clinic',...await prepareEngineering(meta,id,undefined,'meta-clinic'),changedFiles:['apps/api/app/models/example.rb']};
  await applyEngineering(meta,record,[{path:'apps/api/app/models/example.rb',content:'class Example; end\n'}]);
  const repair=await applyEngineering(meta,record,[{path:'apps/web/src/example.ts',content:'export const label="repair";\n'}]);
  assert.ok(repair.changedFiles.includes('apps/api/app/models/example.rb'));
- const checks=await verifyEngineering(meta,record);assert.equal(checks.passed,false);assert.match(checks.summary,/separate synthetic test database/);
+ let received=null;const checks=await verifyEngineering(meta,{...record,...repair},undefined,{metaBackendVerifier:async(root,workspace)=>{received={root,workspace};return {outcomes:[{name:'Rails tests',status:'passed'}]};}});
+ assert.equal(checks.passed,true);assert.match(checks.summary,/disposable synthetic PostgreSQL/);assert.deepEqual(received,{root:meta,workspace:record.workspace});
+});
+
+test('Meta Clinic backend verification creates and removes one exact scratch database',async t=>{
+ const {meta}=fixture(t),id=randomUUID(),record=await prepareEngineering(meta,id,undefined,'meta-clinic'),database='apply_astra_012345abcdef';
+ const statePath=join(record.workspace,'.runtime/astra-meta-backend.json');
+ const calls=[],run=async(cwd,file,args,signal,options={})=>{calls.push({cwd,file,args,signal,options});if(options.input?.startsWith('SELECT datname'))return '';return file==='python'?JSON.stringify({outcomes:[{name:'Rails tests',status:'passed'}]}):'';};
+ const report=await verifyMetaClinicBackend(meta,record.workspace,undefined,{run,database});assert.equal(report.outcomes[0].status,'passed');
+ assert.equal(existsSync(statePath),false);
+ assert.ok(calls.some(call=>call.cwd===join(meta,'apps/api')&&call.file==='ruby'&&call.args.join(' ')==='bin/postgres start'));
+ assert.ok(calls.some(call=>call.options.input?.includes('CREATE ROLE')&&call.options.input?.includes('apply_astra_role_012345abcdef')));
+ assert.ok(calls.some(call=>call.args.at(-1)===database&&call.args.includes('createdb')));assert.ok(calls.some(call=>call.args.at(-1)===database&&call.args.includes('dropdb')));assert.ok(calls.some(call=>call.options.input?.includes('DROP ROLE')));
+ const agentCheck=calls.find(call=>call.file==='python');assert.equal(agentCheck.cwd,record.workspace);assert.equal(agentCheck.options.environment.APPLY_TEST_DATABASE,database);assert.equal(agentCheck.options.environment.PGUSER,'apply_astra_role_012345abcdef');assert.match(agentCheck.options.environment.PGPASSWORD,/^[0-9a-f]{64}$/);assert.ok(agentCheck.args.includes('--staged'));
+});
+
+test('Meta Clinic backend verification recovers an interrupted scratch database and still cleans a failed run',async t=>{
+ const {meta}=fixture(t),id=randomUUID(),record=await prepareEngineering(meta,id,undefined,'meta-clinic'),database='apply_astra_111111111111',previous='apply_astra_222222222222';
+ const statePath=join(record.workspace,'.runtime/astra-meta-backend.json');mkdirSync(dirname(statePath),{recursive:true});writeFileSync(statePath,JSON.stringify({database:previous,role:'apply_astra_role_222222222222'}));
+ const dropped=[],run=async(_cwd,file,args,_signal,options={})=>{if(args.includes('dropdb'))dropped.push(args.at(-1));if(options.input?.startsWith('SELECT datname'))return '';if(file==='python')throw Error('Synthetic check failure');return '';};
+ await assert.rejects(verifyMetaClinicBackend(meta,record.workspace,undefined,{run,database}),/Synthetic check failure/);
+ assert.deepEqual(dropped,[previous,database]);assert.equal(existsSync(statePath),false);
+ await assert.rejects(verifyMetaClinicBackend(meta,record.workspace,undefined,{run,database:'apply_test'}),/unexpected Meta Clinic scratch database name/);
 });

@@ -1,14 +1,16 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {readFileSync,writeFileSync,mkdirSync,existsSync,lstatSync,realpathSync,symlinkSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,existsSync,lstatSync,realpathSync,symlinkSync,unlinkSync} from 'node:fs';
 import {resolve,dirname,sep,posix} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {projectInfo} from './projects.js';
 import {metaClinicProductContext} from './product-context.js';
 import {team} from './team.js';
 import {requiredSourcePaths} from './review-evidence.js';
 
 const execute=promisify(execFile);
+const metaAgentCheckRunner=resolve(dirname(fileURLToPath(import.meta.url)),'../scripts/run-meta-agent-check.py');
 const protectedFiles=new Set(['server/index.js','server/worker.js','server/jobs.js','server/store.js','server/policy.js','server/engineering.js','server/improvements.js','server/employee-improvements.js','server/targeting.js','server/targeting-autonomy.js','server/team.js','server/models.js','server/subscription-policy.js','server/dev-preview.js','server/google.js','server/handoffs.js','server/conversations.js']);
 export const editable=(path,projectId='astra')=>typeof path==='string'&&(projectId==='astra'&&team.some(a=>path===`agent-playbooks/${a.id}.md`)||(projectId==='meta-clinic'?/^apps\/(web\/(src|test)|api\/(app|test))\/[\w/.-]+\.(js|jsx|ts|tsx|css|rb)$/:/^(src|server|tests)\/[\w/.-]+\.(js|jsx|css)$/).test(path)&&!path.includes('..')&&!protectedFiles.has(path)&&!['server/projects.js','server/project-access.js','server/programs.js','server/agent-playbooks.js'].includes(path)&&!/(auth|gateway|quota|support|restart|advisory|maintenance|credential|secret|session)/i.test(path));
 // Source inspection does not grant write access to the server-owned execution and data contracts.
@@ -23,14 +25,46 @@ function localDependencies(path,content,available){
  return paths;
 }
 const hash=value=>createHash('sha256').update(value).digest('hex');
-async function command(cwd,file,args,signal,{timeout=180000}={}){const env={GIT_TERMINAL_PROMPT:'0'};for(const key of ['PATH','Path','SystemRoot','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','TEMP','TMP','USERPROFILE','HOME'])if(process.env[key])env[key]=process.env[key];const result=await execute(file,args,{cwd,signal,windowsHide:true,timeout,maxBuffer:2*1024*1024,env});return result.stdout.trim();}
+function executeInput(file,args,options,input){return new Promise((accept,reject)=>{const child=execFile(file,args,options,(error,stdout,stderr)=>{if(error){error.stdout=stdout;error.stderr=stderr;reject(error);}else accept({stdout,stderr});});child.stdin.end(input);});}
+async function command(cwd,file,args,signal,{timeout=180000,environment={},input=null}={}){const env={GIT_TERMINAL_PROMPT:'0'};for(const key of ['PATH','Path','SystemRoot','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','TEMP','TMP','USERPROFILE','HOME'])if(process.env[key])env[key]=process.env[key];for(const key of ['APPLY_TEST_DATABASE','PGHOST','PGPORT','PGUSER','PGPASSWORD'])if(typeof environment[key]==='string')env[key]=environment[key];const options={cwd,signal,windowsHide:true,timeout,maxBuffer:2*1024*1024,env},result=input===null?await execute(file,args,options):await executeInput(file,args,options,input);return result.stdout.trim();}
 const checkOutput=(value,label)=>typeof value==='string'&&value.trim()?`${label}:\n${value.trim().slice(-12000)}`:'';
 export function checkFailure(error,prefix,{timeoutMs=180000}={}){const aborted=error?.name==='AbortError'||error?.code==='ABORT_ERR',toolUnavailable=!aborted&&['ENOENT','EACCES'].includes(error?.code),timedOut=!aborted&&!toolUnavailable&&(error?.killed===true||error?.signal==='SIGTERM'),exitCode=Number.isInteger(error?.code)?error.code:null,reason=aborted?'The workflow cancelled this check before it completed.':toolUnavailable?'The local fixed-check tool is unavailable.':timedOut?`The fixed check exceeded its ${Math.round(timeoutMs/60000)} minute limit.`:exitCode!==null?`The fixed check exited with code ${exitCode}.`:`The fixed check could not complete: ${String(error?.message||error)}`;const stdout=checkOutput(error?.stdout,'Standard output'),stderr=checkOutput(error?.stderr,'Standard error');return {passed:false,infrastructureFailure:aborted||timedOut||toolUnavailable,summary:[prefix,reason,stdout,stderr].filter(Boolean).join('\n\n'),diagnostics:{aborted,timedOut,toolUnavailable,exitCode,signal:error?.signal||null,stdout:typeof error?.stdout==='string'?error.stdout.slice(-12000):'',stderr:typeof error?.stderr==='string'?error.stderr.slice(-12000):''}};}
 async function fixedCheckIdentity(workspace,projectId,signal){
- const base=await command(workspace,'git',['rev-parse','HEAD'],signal),paths=projectId==='meta-clinic'?['apps/web/package.json','apps/web/test','apps/web/src']:['package.json','tests'];
+ const base=await command(workspace,'git',['rev-parse','HEAD'],signal),paths=projectId==='meta-clinic'?['bin/agent-check','apps/web/package.json','apps/web/test','apps/web/src','apps/api/Gemfile.lock','apps/api/test','apps/api/bin']:['package.json','tests'];
  const files=(await command(workspace,'git',['ls-files','-z','--',...paths],signal)).split('\0').filter(Boolean).filter(path=>!path.startsWith('apps/web/src/')||/\.(test|spec)\.[cm]?[jt]sx?$/.test(path));
  const definitions=files.sort().map(path=>{const target=engineeringTarget(workspace,path);return [path,existsSync(target)?hash(readFileSync(target)):null];});
  return {revision:base,suite:`fixed-${projectId}-${hash(JSON.stringify(definitions))}`};
+}
+const scratchDatabasePattern=/^apply_astra_[0-9a-f]{12}$/;
+const scratchRolePattern=/^apply_astra_role_[0-9a-f]{12}$/;
+function scratchDatabaseName(){return `apply_astra_${randomBytes(6).toString('hex')}`;}
+function checkedScratchDatabase(value){if(typeof value!=='string'||!scratchDatabasePattern.test(value))throw Error('Refused an unexpected Meta Clinic scratch database name.');return value;}
+function checkedScratchRole(value){if(typeof value!=='string'||!scratchRolePattern.test(value))throw Error('Refused an unexpected Meta Clinic scratch database role.');return value;}
+function checkedOwnedDatabase(value){if(typeof value!=='string'||!value||Buffer.byteLength(value)>63||/[\0\r\n]/.test(value))throw Error('Refused an invalid database owned by the Meta Clinic scratch role.');return value;}
+async function adminSql(run,api,sql,signal){return run(api,'ruby',['bin/postgres','exec','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-d','postgres','-f','-'],signal,{timeout:60000,input:sql});}
+async function removeScratchDatabase(run,api,database,role){let cleanupError=null,owned=[];try{const output=await adminSql(run,api,`SELECT datname FROM pg_database WHERE datdba = (SELECT oid FROM pg_roles WHERE rolname = '${checkedScratchRole(role)}') ORDER BY datname;\n`);owned=String(output||'').split(/\r?\n/).filter(Boolean).map(checkedOwnedDatabase);}catch(error){cleanupError=error;}for(const name of new Set([checkedScratchDatabase(database),...owned]))try{await run(api,'ruby',['bin/postgres','exec','dropdb','--if-exists','--force',name],undefined,{timeout:60000});}catch(error){cleanupError??=error;}try{await adminSql(run,api,`DROP ROLE IF EXISTS "${checkedScratchRole(role)}";\n`);}catch(error){cleanupError??=error;}if(cleanupError)throw cleanupError;}
+export async function verifyMetaClinicBackend(root,workspace,signal,{run=command,database=scratchDatabaseName()}={}){
+ const sourceApi=resolve(root,'apps/api'),api=resolve(workspace,'apps/api'),statePath=resolve(workspace,'.runtime/astra-meta-backend.json'),suffix=checkedScratchDatabase(database).slice('apply_astra_'.length),role=checkedScratchRole(`apply_astra_role_${suffix}`),password=randomBytes(32).toString('hex');
+ await run(sourceApi,'ruby',['bin/postgres','start'],signal,{timeout:120000});
+ let report=null,primaryError=null,cleanupError=null;
+ try{
+  if(existsSync(statePath)){
+   let previous;try{previous=JSON.parse(readFileSync(statePath,'utf8'));}catch{throw Error('The isolated Meta Clinic database recovery record is invalid.');}
+   await removeScratchDatabase(run,sourceApi,previous.database,previous.role);unlinkSync(statePath);
+  }
+  mkdirSync(dirname(statePath),{recursive:true});writeFileSync(statePath,JSON.stringify({database,role}));
+  await adminSql(run,sourceApi,`CREATE ROLE "${role}" LOGIN NOSUPERUSER CREATEDB NOCREATEROLE NOINHERIT PASSWORD '${password}';\n`,signal);
+  await run(sourceApi,'ruby',['bin/postgres','exec','createdb','--owner',role,database],signal,{timeout:60000});
+  const environment={APPLY_TEST_DATABASE:database,PGHOST:'127.0.0.1',PGPORT:process.env.PGPORT||'54329',PGUSER:role,PGPASSWORD:password};
+  report=JSON.parse(await run(workspace,'python',['-B',metaAgentCheckRunner,workspace,'--phase','final','--staged','--level','component','--run','--json'],signal,{timeout:600000,environment}));
+  if(!report.outcomes?.length||report.outcomes.some(check=>check.status!=='passed'))throw Error('Meta Clinic returned an incomplete or failing fixed-check report.');
+ }catch(error){primaryError=error;}
+ finally{
+  try{await removeScratchDatabase(run,sourceApi,database,role);if(existsSync(statePath))unlinkSync(statePath);}catch(error){cleanupError=error;}
+ }
+ if(primaryError){if(cleanupError)primaryError.message+=' Scratch database cleanup also failed: '+cleanupError.message;throw primaryError;}
+ if(cleanupError)throw Error('Meta Clinic checks passed, but the scratch database could not be removed: '+cleanupError.message);
+ return report;
 }
 export async function sourceSnapshot(root,priority=[],projectId='astra',query=''){
  projectInfo(projectId);
@@ -140,7 +174,7 @@ export async function applyEngineering(root,record,files,signal){
  const changedFiles=(await command(workspace,'git',['diff','--cached','--name-only'],signal)).split(/\r?\n/).filter(Boolean);
  return {diff,diffHash:hash(diff),changedFiles};
 }
-export async function verifyEngineering(root,record,signal,{baseline=false}={}){
+export async function verifyEngineering(root,record,signal,{baseline=false,metaBackendVerifier=verifyMetaClinicBackend}={}){
  const workspace=checkWorkspace(root,record);
  const startedAt=Date.now(),checkedAt=new Date(startedAt).toISOString(),identity=await fixedCheckIdentity(workspace,record.projectId||'astra',signal),measured=result=>({...result,phase:baseline?'baseline_snapshot':'final',diffHash:baseline?null:record.diffHash||null,revision:identity.revision,suite:identity.suite,checkedAt,durationMs:Date.now()-startedAt});
  // Only the fixed repository check is executed. Agent text never supplies commands.
@@ -148,11 +182,14 @@ export async function verifyEngineering(root,record,signal,{baseline=false}={}){
  if(record.projectId==='meta-clinic'){
   const changedFiles=(await command(workspace,'git',['diff','HEAD','--name-only'],signal)).split(/\r?\n/).filter(Boolean);
   if(changedFiles.some(path=>!editable(path,'meta-clinic')))return measured({passed:false,summary:'Changes outside the permitted project files need review.'});
-  if(changedFiles.some(path=>path.startsWith('apps/api/')))return measured({passed:false,summary:'Backend code is saved in the isolated checkout. A separate synthetic test database must be configured before backend checks can run. No clinic database was accessed.'});
   if(!changedFiles.length&&!baseline)return measured({passed:false,summary:'No changed files were recorded for Meta Clinic checks.'});
   if(baseline&&(!(record.plan?.files?.length)||record.plan.files.some(path=>!editable(path,'meta-clinic'))))return measured({passed:false,baselineValid:false,summary:'Baseline scope is unavailable in this clean isolated checkout.'});
   if(baseline&&record.plan.files.some(path=>path.startsWith('apps/api/')))return measured({passed:false,baselineValid:false,summary:'Backend code requires a separate synthetic database before a baseline can run. No frontend baseline was claimed.'});
   try{
+   if(changedFiles.some(path=>path.startsWith('apps/api/'))){
+    const report=await metaBackendVerifier(root,workspace,signal);
+    return measured({passed:true,summary:'Meta Clinic backend checks passed against a disposable synthetic PostgreSQL database, which was removed after verification.',report});
+   }
    if(process.platform==='win32'){
     const npmCli=resolve(dirname(process.execPath),'node_modules/npm/bin/npm-cli.js');
     if(!existsSync(npmCli))throw Error('The local npm test runner is unavailable.');
