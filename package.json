@@ -12,6 +12,10 @@
     "openclaw:start": "node scripts/openclaw.js gateway run",
     "openclaw:login": "node scripts/openclaw.js models auth login --provider openai --agent ceo",
     "check": "npm run test && npm run build",
+    "benchmark:plan": "node scripts/benchmark-company-os.mjs plan",
+    "benchmark:fixtures": "node scripts/benchmark-company-os.mjs fixtures",
+    "benchmark:agents": "node scripts/benchmark-company-os.mjs agents",
+    "benchmark:compare": "node scripts/benchmark-company-os.mjs compare",
     "graft:build": "graft build --only-dir server --only-dir src --only-dir scripts --only-dir tests --no-ignore",
     "graft:check": "graft check"
   },
