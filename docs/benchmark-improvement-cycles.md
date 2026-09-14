@@ -25,3 +25,11 @@ Use the cycle-one result to confirm remaining gaps before implementation. The ba
 Fix: supply the authorized team roster when the worker asks for an owner or handoff, and distinguish source inspection, test execution, review, integration, and deployment. These are general worker behavior changes, not scenario-specific answers.
 
 Verification: rerun the unchanged exercises, compare all three raw result sets, and retain every regression. Add only focused tests needed for the new cross-cutting worker behavior at the end; no repeated broad test runs between cycles.
+
+## Cycle one measured result and refined second plan
+
+Run `.runtime/benchmarks/2026-09-14T01-21-55-070Z-ef119156/results.json` used revision `949ab18`. The disclosure now appears exactly at the start of the draft, but the strict action-label check still fails. The contact research case now chose a form instead of continued research. QA still asserted independent verification. Morning routing chose QA, which is a real teammate and a reasonable owner of pending review, but the frozen oracle only credits support/CEO for this combined recovery case. This limitation is retained rather than silently rescored.
+
+Scores: simulated capability **78 → 64**; accepted mock-output usefulness **63 → 50**; full-case passes **5/8 → 4/8**; atomic checks **28/32 → 28/32**. Do not claim an aggregate gain from the disclosure fix.
+
+Cycle two also adds continued contact-search guidance to ordinary sales work, not only the specialized clinic-search flow. A reviewed-guidance read currently has a three-second Git timeout and silently returns an empty string on every error. Extend this to fifteen seconds and explicitly disclose unavailable guidance, while continuing from the server task and retaining committed-source-only reads. This addresses a concrete context-loss mechanism; the prior broad test failure is consistent with it but does not identify the exact Git error.
